@@ -42,7 +42,7 @@ Keep the "do not re-add X" guard comments — they are anti-regression tripwires
 
 ## Commit hygiene
 
-`git config core.hooksPath tools/hooks` once per checkout. Gates: S-1 (any tracked doc using law
+Configure the owner-managed external privacy dispatcher once per checkout; it must chain executable repository hooks. Gates: S-1 (any tracked doc using law
 vocabulary must reference LAW.md), S-4 (`LAW-PREFLIGHT: n|y` trailer on `src/main` commits), S-5
 (behavior commits require a fresh entry in the local out-of-repo ledger), S-6 (discretion — see
 above). S-3 (a keyword regex) was retired 2026-08-07; do not reintroduce it.

@@ -124,3 +124,10 @@ if [[ "$behavior_commit" == true ]]; then
     [[ "$last_nonempty_ledger_line" == "$ledger_token" ]] \
         || fail "behavior ledger must end with the staged-diff token"
 fi
+
+MSG_FILE="$1"
+# S-6: LAW.md privacy checks use owner-managed patterns outside Git.
+python3 tools/privacy-gate.py staged
+python3 tools/privacy-gate.py commit-message "$MSG_FILE"
+
+exit 0
