@@ -153,6 +153,7 @@ sourceSets {
                     "com/slabbed/test/TerrainSlabsHeadlessClassifierTest.java",
                     "com/slabbed/test/UpFaceEdgeCombineGuardTest.java",
                     "com/slabbed/test/VanillaDownstreamOwnershipTest.java",
+                    "com/slabbed/test/ServerInteractChunkGuardTest.java",
                     "com/slabbed/test/WallSignAboveSlabTest.java",
                     // Pulled in from src/main so the fixture builder compiles for the suite
                     // WITHOUT shipping: main's own exclude keeps com/slabbed/dev/** out of the
@@ -165,6 +166,8 @@ sourceSets {
                     // com/slabbed/test/ because they carry no tests; their mixin config is passed
                     // to the GameTest run only (see runs.gameTestServer) and never reaches a jar.
                     "com/slabbed/gametest/PendingHangChunkProbe.java",
+                    "com/slabbed/gametest/ServerInteractChunkGuardProbe.java",
+                    "com/slabbed/gametest/mixin/ServerInteractWorldReadMixin.java",
                     "com/slabbed/gametest/mixin/PendingHangChunkMixin.java"
             ])
         }

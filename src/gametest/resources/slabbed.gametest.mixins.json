@@ -4,7 +4,8 @@
   "package": "com.slabbed.gametest.mixin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
-    "PendingHangChunkMixin"
+    "PendingHangChunkMixin",
+    "ServerInteractWorldReadMixin"
   ],
   "injectors": {
     "defaultRequire": 1

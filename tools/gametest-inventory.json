@@ -52,6 +52,9 @@
     {"path": "com/slabbed/test/UpFaceEdgeCombineGuardTest.java", "classification": "registered_server"},
     {"path": "com/slabbed/test/VanillaDownstreamOwnershipTest.java", "classification": "registered_server"},
     {"path": "com/slabbed/test/WallSignAboveSlabTest.java", "classification": "registered_server"},
-    {"path": "com/slabbed/test/FenceCeilingConnectionTest.java", "classification": "registered_server"}
+    {"path": "com/slabbed/test/FenceCeilingConnectionTest.java", "classification": "registered_server"},
+    {"path": "com/slabbed/test/ServerInteractChunkGuardTest.java", "classification": "registered_server"},
+    {"path": "com/slabbed/gametest/ServerInteractChunkGuardProbe.java", "classification": "test_support"},
+    {"path": "com/slabbed/gametest/mixin/ServerInteractWorldReadMixin.java", "classification": "test_support"}
   ]
 }

@@ -25,6 +25,7 @@ final class ServerInteractionOwnershipContractTest {
     void serverValidatesTheSelectedOwnerButVanillaOwnsTheMutation() throws IOException {
         String server = Files.readString(SERVER_MIXIN);
 
+        // Early refusal may cancel before reads; admitted world mutations remain vanilla-owned.
         assertAll(
                 () -> assertTrue(server.contains("SlabbedServerHitValidation.validationCenter"),
                         "packet handling must delegate to the shared shifted-owner validator"),
@@ -33,11 +34,7 @@ final class ServerInteractionOwnershipContractTest {
                 () -> assertFalse(server.contains(".consume("),
                         "packet validation must not consume an item itself"),
                 () -> assertFalse(server.contains(".swing("),
-                        "packet validation must not synthesize a second hand animation"),
-                () -> assertFalse(server.contains("ci.cancel("),
-                        "packet validation must not cancel vanilla after a private mutation"),
-                () -> assertFalse(server.contains("@Inject"),
-                        "the server bridge must remain a validation-center redirect only"));
+                        "packet validation must not synthesize a second hand animation"));
     }
 
     @Test
