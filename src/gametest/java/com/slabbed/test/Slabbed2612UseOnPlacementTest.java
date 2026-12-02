@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -19,6 +20,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -51,6 +54,56 @@ import net.minecraft.world.phys.Vec3;
 public final class Slabbed2612UseOnPlacementTest {
 
     private static final double EPS = 1.0e-6;
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void stairHalfFollowsTheVisibleSideOfItsSupport(GameTestHelper helper) {
+        boolean previousFrozenDy = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            ServerLevel level = helper.getLevel();
+            ServerPlayer player = (ServerPlayer) helper.makeMockServerPlayer(GameType.SURVIVAL);
+            for (double dy : new double[]{0.0d, -0.5d}) {
+                for (Half expected : Half.values()) {
+                    BlockPos owner = helper.absolutePos(new BlockPos(
+                            dy == 0.0d ? 3 : 7, 5, expected == Half.TOP ? 3 : 7));
+                    if (dy < 0.0d) {
+                        level.setBlockAndUpdate(owner.below(), bottomSlab());
+                    }
+                    level.setBlockAndUpdate(owner, Blocks.STONE.defaultBlockState());
+                    SlabAnchorAttachment.writePlacementDy(level, owner, dy);
+
+                    BlockPos destination = owner.east();
+                    for (BlockPos clear : new BlockPos[]{destination, destination.above(), destination.below()}) {
+                        level.setBlockAndUpdate(clear, Blocks.AIR.defaultBlockState());
+                    }
+                    double faceFraction = expected == Half.TOP ? 0.75d : 0.25d;
+                    BlockHitResult hit = new BlockHitResult(eastHitOffset(owner, dy, faceFraction),
+                            Direction.EAST, owner, false);
+                    player.setPos(owner.getX() + 2.75d, owner.getY() - 1.0d, owner.getZ() + 0.5d);
+                    ItemStack stairs = new ItemStack(Blocks.OAK_STAIRS);
+                    player.setItemInHand(InteractionHand.MAIN_HAND, stairs);
+                    player.gameMode.useItemOn(player, level, stairs, InteractionHand.MAIN_HAND, hit);
+
+                    BlockState placed = level.getBlockState(destination);
+                    helper.assertTrue(placed.is(Blocks.OAK_STAIRS),
+                            "Side click did not place a stair at support offset " + dy + ", expected " + expected);
+                    helper.assertTrue(SlabSupport.getYOffset(level, destination, placed) == dy,
+                            "Side click must keep the stair aligned with its support at offset " + dy);
+                    helper.assertTrue(placed.getValue(BlockStateProperties.HALF) == expected,
+                            "Visible " + expected + " click at offset " + dy + " produced "
+                                    + placed.getValue(BlockStateProperties.HALF));
+                    level.removeBlock(owner, false);
+                    helper.assertTrue(level.getBlockState(destination).equals(placed)
+                                    && SlabSupport.getYOffset(level, destination, placed) == dy,
+                            "Removing the clicked neighbor changed the placed stair");
+                }
+            }
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = previousFrozenDy;
+        }
+        helper.succeed();
+    }
+
 
     private static BlockState bottomSlab() {
         return Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM);
