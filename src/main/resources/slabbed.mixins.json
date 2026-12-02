@@ -9,6 +9,7 @@
     "BaseRailBlockSlopeShapeMixin",
     "BlockCollisionsLoweredAboveMixin",
     "BlockItemPlacementIntentMixin",
+    "BucketVisibleTargetMixin",
     "BlockOnPlacedAnchorMixin",
     "CampfireCookingParticleMixin",
     "CampfireParticleMixin",

@@ -104,6 +104,7 @@ anything. The split above puts the fine granularity only where a leak has actual
 | `com/slabbed/mixin/BlockOnPlacedAnchorMixin` | Writes the anchor on placement. |
 | `com/slabbed/mixin/CampfireCookingParticleMixin` | Particle origin follows the lowered block. |
 | `com/slabbed/mixin/CampfireParticleMixin` | Particle origin follows the lowered block. |
+| `com/slabbed/mixin/BucketVisibleTargetMixin` | Bucket targeting respects visible blocks and nearer fluid sources. |
 | `com/slabbed/mixin/CandleParticleMixin` | Particle origin follows the lowered block. |
 | `com/slabbed/mixin/CarpetBlockMixin` | Carpet support/shape over a lowered slab. |
 | `com/slabbed/mixin/ChiseledBookShelfHitMixin` | Bookshelf insertion and removal select the slot on the drawn front face. |

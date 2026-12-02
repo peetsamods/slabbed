@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -17,6 +18,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -43,6 +45,103 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 public final class OffsetRaycastDeepLaneTest {
 
     private static final double EPS = 1.0e-6;
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void filledBucketStopsAtTheVisibleLoweredBlock(GameTestHelper helper) {
+        boolean previousFrozenDy = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            ServerLevel level = helper.getLevel();
+            BlockPos owner = helper.absolutePos(new BlockPos(5, 5, 5));
+            BlockPos behind = owner.east(2).below();
+            prepareBucketLane(helper, level, owner);
+            level.setBlockAndUpdate(behind, Blocks.STONE.defaultBlockState());
+
+            ServerPlayer player = bucketPlayer(helper, owner, -0.25d);
+            useBucket(level, player, new ItemStack(Items.WATER_BUCKET));
+            helper.assertTrue(level.getFluidState(owner.west()).isSource(),
+                    "The filled bucket should place water beside the visible lowered block");
+            helper.assertTrue(level.getFluidState(behind.west()).isEmpty(),
+                    "The filled bucket placed water through the visible lowered block");
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = previousFrozenDy;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void emptyBucketCannotCollectThroughTheVisibleLoweredBlock(GameTestHelper helper) {
+        boolean previousFrozenDy = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            ServerLevel level = helper.getLevel();
+            BlockPos owner = helper.absolutePos(new BlockPos(5, 5, 5));
+            BlockPos source = owner.east().below();
+            prepareBucketLane(helper, level, owner);
+            level.setBlockAndUpdate(owner.east(2).below(), Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(source, Blocks.WATER.defaultBlockState());
+
+            ServerPlayer player = bucketPlayer(helper, owner, -0.25d);
+            useBucket(level, player, new ItemStack(Items.BUCKET));
+            helper.assertTrue(level.getFluidState(source).isSource(),
+                    "A lowered block should keep an empty bucket from drawing the source behind it");
+            helper.assertTrue(player.getMainHandItem().is(Items.BUCKET),
+                    "An obstructed empty bucket should remain empty");
+
+            level.removeBlock(owner, false);
+            useBucket(level, player, new ItemStack(Items.BUCKET));
+            helper.assertTrue(level.getFluidState(source).isEmpty()
+                            && player.getMainHandItem().is(Items.WATER_BUCKET),
+                    "An unobstructed water source should still fill the bucket");
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = previousFrozenDy;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void bucketsKeepVanillaSlabWaterlogging(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos slab = helper.absolutePos(new BlockPos(5, 5, 5));
+        bottomSlab(level, slab);
+        ServerPlayer player = bucketPlayer(helper, slab, 0.25d);
+        useBucket(level, player, new ItemStack(Items.WATER_BUCKET));
+        helper.assertTrue(level.getFluidState(slab).is(Fluids.WATER),
+                "A filled bucket should still waterlog an ordinary slab");
+        useBucket(level, player, new ItemStack(Items.BUCKET));
+        helper.assertTrue(level.getBlockState(slab).is(Blocks.STONE_SLAB)
+                        && level.getFluidState(slab).isEmpty()
+                        && player.getMainHandItem().is(Items.WATER_BUCKET),
+                "An empty bucket should still collect water from a waterlogged slab");
+        helper.succeed();
+    }
+
+    private static void prepareBucketLane(GameTestHelper helper, ServerLevel level, BlockPos owner) {
+        for (BlockPos pos : BlockPos.betweenClosed(owner.offset(-2, -2, 0), owner.offset(2, 1, 0))) {
+            level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+        }
+        bottomSlab(level, owner.below());
+        level.setBlockAndUpdate(owner, Blocks.STONE.defaultBlockState());
+        SlabAnchorAttachment.writePlacementDy(level, owner, -0.5d);
+        BlockHitResult pick = clipAlongX(level, owner, owner.getY() - 0.25d, owner.getZ() + 0.5d);
+        helper.assertTrue(pick.getType() == HitResult.Type.BLOCK && pick.getBlockPos().equals(owner)
+                        && pick.getDirection() == Direction.WEST,
+                "The crosshair ray should hit the visible face of the lowered block");
+    }
+
+    private static ServerPlayer bucketPlayer(GameTestHelper helper, BlockPos owner, double eyeY) {
+        ServerPlayer player = (ServerPlayer) helper.makeMockServerPlayer(GameType.SURVIVAL);
+        player.setPos(owner.getX() - 1.5d, owner.getY() + eyeY - player.getEyeHeight(), owner.getZ() + 0.5d);
+        player.setYRot(-90.0f);
+        player.setXRot(0.0f);
+        return player;
+    }
+
+    private static void useBucket(ServerLevel level, ServerPlayer player, ItemStack stack) {
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        player.gameMode.useItem(player, level, stack, InteractionHand.MAIN_HAND);
+    }
+
 
     private static void place(GameTestHelper helper, ItemStack stack, BlockPos clicked, Direction face) {
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
