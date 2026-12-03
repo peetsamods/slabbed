@@ -90,6 +90,54 @@ public final class TrapdoorPlacementAdmissionTest {
     }
 
     @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void trapdoorHalfFollowsTheVisibleSideOfItsSupport(GameTestHelper helper) {
+        boolean prior = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            ServerLevel level = helper.getLevel();
+            for (double dy : new double[]{0.0d, -0.5d}) {
+                for (Half half : Half.values()) {
+                    BlockPos owner = helper.absolutePos(new BlockPos(
+                            dy == 0.0d ? 3 : 7, 5, half == Half.TOP ? 3 : 7));
+                    BlockPos target = owner.east();
+                    for (BlockPos clear : new BlockPos[]{target, target.above(), target.below()}) {
+                        level.setBlockAndUpdate(clear, Blocks.AIR.defaultBlockState());
+                    }
+                    place(helper, Blocks.STONE.defaultBlockState(), owner, Direction.EAST,
+                            Direction.EAST, half, dy, dy);
+                    if (half == Half.TOP) {
+                        placeLanternOnUpperTrapdoor(helper, target, dy);
+                    }
+                }
+            }
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = prior;
+        }
+        helper.succeed();
+    }
+
+    private static void placeLanternOnUpperTrapdoor(GameTestHelper helper, BlockPos trapdoor, double dy) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer player = (ServerPlayer) helper.makeMockServerPlayer(GameType.SURVIVAL);
+        player.setShiftKeyDown(true);
+        player.setPos(trapdoor.getX() + 2.5d, trapdoor.getY() + 1.0d, trapdoor.getZ() + 0.5d);
+        ItemStack lantern = new ItemStack(Items.LANTERN);
+        player.setItemInHand(InteractionHand.MAIN_HAND, lantern);
+        Vec3 surface = new Vec3(trapdoor.getX() + 0.5d,
+                trapdoor.getY() + 1.0d + dy, trapdoor.getZ() + 0.5d);
+        player.gameMode.useItemOn(player, level, lantern, InteractionHand.MAIN_HAND,
+                new BlockHitResult(surface, Direction.UP, trapdoor, false));
+        BlockPos target = trapdoor.above();
+        BlockState placed = level.getBlockState(target);
+        require(helper, placed.is(Blocks.LANTERN) && !placed.getValue(BlockStateProperties.HANGING),
+                "A sneaking use should place a standing lantern on the upper trapdoor at " + dy);
+        require(helper, SlabAnchorAttachment.storedPlacementDy(level, target) == dy,
+                "The lantern should stay aligned with the upper trapdoor at " + dy);
+        require(helper, !level.getBlockState(trapdoor).getValue(BlockStateProperties.OPEN),
+                "Placing the lantern should leave the trapdoor closed");
+    }
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
     public void fullStoneUndersideWithAdjacentFixturesAcceptsAnOrdinaryTrapdoor(GameTestHelper helper) {
         fullStoneFixture(helper, false);
     }
@@ -158,7 +206,10 @@ public final class TrapdoorPlacementAdmissionTest {
         ServerLevel level = helper.getLevel();
         BlockPos target = owner.relative(face);
         level.setBlock(owner.above(), Blocks.AIR.defaultBlockState(), 3);
-        level.setBlock(owner.below(), Blocks.AIR.defaultBlockState(), 3);
+        BlockState foundation = face.getAxis().isHorizontal() && ownerDy == -0.5d
+                ? Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM)
+                : Blocks.AIR.defaultBlockState();
+        level.setBlock(owner.below(), foundation, 3);
         level.setBlock(owner, support, 3);
         SlabAnchorAttachment.writePlacementDy(level, owner, ownerDy);
         Player mock = helper.makeMockServerPlayer(GameType.SURVIVAL);
@@ -168,9 +219,14 @@ public final class TrapdoorPlacementAdmissionTest {
         ItemStack held = new ItemStack(Items.OAK_TRAPDOOR);
         player.setYRot(facing.getOpposite().toYRot());
         player.setItemInHand(InteractionHand.MAIN_HAND, held);
-        double plane = face == Direction.UP ? 1.0d
-                : support.hasProperty(SlabBlock.TYPE) && support.getValue(SlabBlock.TYPE) == SlabType.TOP ? 0.5d : 0.0d;
-        Vec3 hit = new Vec3(owner.getX() + 0.5d, owner.getY() + ownerDy + plane, owner.getZ() + 0.5d);
+        double plane = switch (face) {
+            case UP -> 1.0d;
+            case DOWN -> support.hasProperty(SlabBlock.TYPE)
+                    && support.getValue(SlabBlock.TYPE) == SlabType.TOP ? 0.5d : 0.0d;
+            default -> half == Half.TOP ? 0.75d : 0.25d;
+        };
+        Vec3 hit = new Vec3(owner.getX() + 0.5d + face.getStepX() * 0.5d,
+                owner.getY() + ownerDy + plane, owner.getZ() + 0.5d + face.getStepZ() * 0.5d);
         BlockState intended = Blocks.OAK_TRAPDOOR.defaultBlockState()
                 .setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
                 .setValue(BlockStateProperties.HALF, half);
@@ -182,7 +238,8 @@ public final class TrapdoorPlacementAdmissionTest {
                 new BlockHitResult(hit, face, owner, false));
         BlockState placed = level.getBlockState(target);
         require(helper, placed.is(Blocks.OAK_TRAPDOOR) && placed.getValue(BlockStateProperties.HALF) == half,
-                "trapdoor placement was refused or chose the wrong half: " + face + " " + support + " " + ownerDy);
+                "Expected trapdoor half " + half + " for " + face + " on " + support + " at "
+                        + ownerDy + ", got " + placed);
         require(helper, placed.getValue(BlockStateProperties.HORIZONTAL_FACING) == facing,
                 "placement must retain facing");
         require(helper, held.getCount() == 0, "an accepted survival placement must consume the held trapdoor");

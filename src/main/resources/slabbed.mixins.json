@@ -16,7 +16,7 @@
     "CandleParticleMixin",
     "CarpetBlockMixin",
     "ChiseledBookShelfHitMixin",
-    "StairSidePlacementMixin",
+    "SidePlacementHalfMixin",
     "CushionRestsOnDrawnTopMixin",
     "ClipContextBlockAccessor",
     "DecoratedPotParticleMixin",
