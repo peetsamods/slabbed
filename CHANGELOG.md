@@ -1,3 +1,16 @@
+## [0.7.3-alpha+26.2-26.3]
+
+See LAW.md.
+
+For Fabric on Minecraft 26.2 and 26.3. Requires Fabric API and Java 25.
+
+### FIXED
+
+- Stairs now go upside down when you click the upper half of the visible side of a lowered block. Thanks to Jetfired for the report! [#161](https://github.com/peetsamods/slabbed/issues/161)
+- Water buckets aim at the lowered block you can see. Empty buckets also respect lowered blocks that are in the way when you scoop water. Thanks for reporting this one too, Jetfired! [#162](https://github.com/peetsamods/slabbed/issues/162)
+- Trapdoors now sit in the upper or lower half you actually clicked on a lowered block. Thanks to Nektar94 for the trapdoor report. [#163](https://github.com/peetsamods/slabbed/issues/163)
+- Both halves of a newly placed straw bed sit level on a lowered slab surface in Minecraft 26.3. Thanks to motss45 for catching the floating half! [#164](https://github.com/peetsamods/slabbed/issues/164)
+
 ## [0.6.11-alpha+26.2-26.3]
 
 See LAW.md — this changelog does not redefine the law.
