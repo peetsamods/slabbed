@@ -11,7 +11,6 @@ import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChainBlock;
 import net.minecraft.world.level.block.EntityBlock;
@@ -149,8 +148,7 @@ public final class LandingResolver {
             return Family.SLAB;
         }
         if (placedState.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
-                || (placedState.getBlock() instanceof BedBlock
-                && placedState.hasProperty(BlockStateProperties.BED_PART))) {
+                || isBedPairState(placedState)) {
             return Family.PAIRED_FLOOR_SEAT;
         }
         if (placedState.getBlock() instanceof PowderSnowBlock) {
@@ -163,6 +161,12 @@ public final class LandingResolver {
             return Family.OBJECT;
         }
         return placedState.isSolidRender() ? Family.FULL_BLOCK : Family.OBJECT;
+    }
+
+    /** A horizontal bed pair is identified by its reciprocal half and facing properties. */
+    public static boolean isBedPairState(BlockState state) {
+        return state.hasProperty(BlockStateProperties.BED_PART)
+                && state.hasProperty(BlockStateProperties.HORIZONTAL_FACING);
     }
 
     /**

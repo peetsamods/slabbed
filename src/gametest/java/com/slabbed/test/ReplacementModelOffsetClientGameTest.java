@@ -17,9 +17,17 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -97,8 +105,62 @@ public final class ReplacementModelOffsetClientGameTest implements FabricClientG
                 return errors;
             });
             if (!failures.isEmpty()) throw new AssertionError(String.join("\n", failures));
+            checkStrawBedGeometry(context, world);
             Slabbed.LOGGER.info("CLIENT_GAMETEST | ReplacementModelOffsetClientGameTest | PASS");
         }
+    }
+
+    private static void checkStrawBedGeometry(ClientGameTestContext context, TestSingleplayerContext world) {
+        var bed = BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace("straw_bed"));
+        if (bed == Items.AIR) return;
+
+        List<Subject> halves = world.getServer().computeOnServer(server -> {
+            var player = server.getPlayerList().getPlayers().getFirst();
+            var level = server.overworld();
+            BlockPos origin = player.blockPosition().above(7).immutable();
+            List<Subject> result = new ArrayList<>();
+            player.setYRot(Direction.SOUTH.toYRot());
+            for (boolean lowered : new boolean[]{false, true}) {
+                BlockPos support = origin.east(lowered ? 3 : -3);
+                var base = lowered ? Blocks.STONE_SLAB.defaultBlockState() : Blocks.STONE.defaultBlockState();
+                level.setBlockAndUpdate(support, base);
+                level.setBlockAndUpdate(support.south(), base);
+                BlockPos foot = support.above();
+                BlockPos head = foot.south();
+                level.removeBlock(foot, false);
+                level.removeBlock(head, false);
+                ItemStack stack = new ItemStack(bed);
+                player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+                Vec3 hit = Vec3.atCenterOf(support).add(0, lowered ? 0 : 0.5d, 0);
+                var placed = stack.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND,
+                        new BlockHitResult(hit, Direction.UP, support, false)));
+                if (!placed.consumesAction() || level.getBlockState(foot).isAir()
+                        || level.getBlockState(head).isAir()) {
+                    throw new AssertionError("Both straw bed halves must place in the client world fixture");
+                }
+                double dy = lowered ? -0.5d : 0.0d;
+                result.add(new Subject("foot", foot, level.getBlockState(foot), dy));
+                result.add(new Subject("head", head, level.getBlockState(head), dy));
+            }
+            return result;
+        });
+        context.waitFor(client -> halves.stream().allMatch(half ->
+                client.level.getBlockState(half.pos()).equals(half.state())), 400);
+        context.waitTicks(20);
+        context.runOnClient(client -> {
+            for (int i = 0; i < 2; i++) {
+                Subject lower = halves.get(i + 2);
+                float[] flat = emitBounds(client, halves.get(i));
+                float[] lowered = emitBounds(client, lower);
+                Slabbed.LOGGER.info("STRAW_BED_RENDER | half={} | flat={}..{} | slab={}..{}",
+                        lower.name(), flat[0], flat[1], lowered[0], lowered[1]);
+                if (flat[2] == 0 || lowered[2] == 0
+                        || Math.abs(lowered[0] - flat[0] - lower.dy()) > EPSILON
+                        || Math.abs(lowered[1] - flat[1] - lower.dy()) > EPSILON) {
+                    throw new AssertionError("The drawn " + lower.name() + " must sit half a block lower on slabs");
+                }
+            }
+        });
     }
 
     private static float[] emitBounds(Minecraft client, Subject row) {

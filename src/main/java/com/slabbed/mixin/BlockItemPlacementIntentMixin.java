@@ -475,8 +475,7 @@ public abstract class BlockItemPlacementIntentMixin {
             positions.add(primary.above());
             positions.add(primary.below());
         }
-        if (placementState.getBlock() instanceof BedBlock
-                || placementState.hasProperty(BlockStateProperties.BED_PART)) {
+        if (LandingResolver.isBedPairState(placementState)) {
             positions.add(primary.north());
             positions.add(primary.south());
             positions.add(primary.west());
@@ -530,8 +529,7 @@ public abstract class BlockItemPlacementIntentMixin {
         }
         List<BlockPos> group = slabbed$c3ValidatedGroup(frame, world, primary, finalState);
         boolean paired = finalState.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
-                || (finalState.getBlock() instanceof BedBlock
-                && finalState.hasProperty(BlockStateProperties.BED_PART));
+                || LandingResolver.isBedPairState(finalState);
         if (paired && group.isEmpty()) {
             frame.pending = new PendingCapture(Map.of());
             com.slabbed.Slabbed.LOGGER.warn("[C3] malformed reciprocal pair at {}; publishing no dy", primary);
@@ -611,13 +609,12 @@ public abstract class BlockItemPlacementIntentMixin {
                     ? List.of(primary, partnerPos)
                     : List.of(partnerPos, primary);
         }
-        if (state.getBlock() instanceof BedBlock
-                && state.hasProperty(BlockStateProperties.BED_PART)) {
+        if (LandingResolver.isBedPairState(state)) {
             BlockPos partnerPos = primary.relative(BedBlock.getConnectedDirection(state));
             BlockState partner = world.getBlockState(partnerPos);
             if (!frame.snapshots.containsKey(partnerPos)
                     || partner.getBlock() != state.getBlock()
-                    || !partner.hasProperty(BlockStateProperties.BED_PART)
+                    || !LandingResolver.isBedPairState(partner)
                     || partner.getValue(BlockStateProperties.BED_PART)
                     == state.getValue(BlockStateProperties.BED_PART)
                     || !primary.equals(partnerPos.relative(BedBlock.getConnectedDirection(partner)))) {
@@ -2744,11 +2741,11 @@ public abstract class BlockItemPlacementIntentMixin {
                     ? pair
                     : null;
         }
-        if (state.getBlock() instanceof BedBlock && state.hasProperty(BlockStateProperties.BED_PART)) {
+        if (LandingResolver.isBedPairState(state)) {
             pair = primary.relative(BedBlock.getConnectedDirection(state));
             BlockState pairState = world.getBlockState(pair);
             return pairState.getBlock() == state.getBlock()
-                    && pairState.hasProperty(BlockStateProperties.BED_PART)
+                    && LandingResolver.isBedPairState(pairState)
                     && pairState.getValue(BlockStateProperties.BED_PART)
                     != state.getValue(BlockStateProperties.BED_PART)
                     && primary.equals(pair.relative(BedBlock.getConnectedDirection(pairState)))

@@ -15,6 +15,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -552,6 +553,49 @@ public final class LandingRuleLawTest {
                     + " (TODAY FOOT 0.0 on half-formed bed, HEAD NaN never captured). Flipped green by C3.");
         }
         c3Pass(h, "landing_rule_law_test_bed_both_cells_stored_at_exactly_minus1");
+    }
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void bothBedHalvesFollowTheClickedSlab(GameTestHelper h) {
+        ServerLevel world = h.getLevel();
+        Item strawBed = BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace("straw_bed"));
+        // The shared 26.2 suite exercises the same geometry with an ordinary bed.
+        Item bed = strawBed == Items.AIR ? Items.BED.red() : strawBed;
+        Block bedBlock = ((BlockItem) bed).getBlock();
+        BlockState slab = Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM);
+        withFrozen(() -> {
+            for (boolean slabUnderBothEnds : new boolean[]{false, true}) {
+                BlockPos support = h.absolutePos(new BlockPos(slabUnderBothEnds ? 8 : 3, 5, 3));
+                for (BlockPos cell : BlockPos.betweenClosed(support.offset(-1, 0, -1), support.offset(1, 1, 1))) {
+                    world.setBlockAndUpdate(cell, Blocks.AIR.defaultBlockState());
+                }
+                world.setBlockAndUpdate(support, slab);
+                if (slabUnderBothEnds) {
+                    for (Direction direction : Direction.Plane.HORIZONTAL) {
+                        world.setBlockAndUpdate(support.relative(direction), slab);
+                    }
+                }
+                place(h, bed, support, Direction.UP, -0.5d);
+
+                BlockPos foot = support.above();
+                BlockState footState = world.getBlockState(foot);
+                h.assertTrue(footState.is(bedBlock) && footState.getValue(BlockStateProperties.BED_PART) == BedPart.FOOT,
+                        "The clicked slab should accept the foot of the bed");
+                BlockPos head = foot.relative(footState.getValue(BlockStateProperties.HORIZONTAL_FACING));
+                BlockState headState = world.getBlockState(head);
+                h.assertTrue(headState.is(bedBlock) && headState.getValue(BlockStateProperties.BED_PART) == BedPart.HEAD,
+                        "Placement should create the matching head");
+                h.assertTrue(liveDy(world, foot) == -0.5d && liveDy(world, head) == -0.5d,
+                        "Both bed halves should lower together, got foot=" + liveDy(world, foot)
+                                + " and head=" + liveDy(world, head));
+                // Removing the slab under the foot exercises the live support lookup for both halves.
+                world.removeBlock(support, false);
+                h.assertTrue(storedDy(world, foot) == -0.5d && storedDy(world, head) == -0.5d
+                                && liveDy(world, foot) == -0.5d && liveDy(world, head) == -0.5d,
+                        "Both bed halves should keep the same stored height after a support edit");
+            }
+        });
+        h.succeed();
     }
 
     @GameTest(structure = "fabric-gametest-api-v1:empty")
