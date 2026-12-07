@@ -1,6 +1,7 @@
 package com.slabbed.client;
 
 import com.slabbed.anchor.SlabAnchorAttachment;
+import com.slabbed.util.SlabSupport;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.SlabBlock;
@@ -79,11 +80,51 @@ public final class TargetDyOverlay {
         String line3 = "  src=" + why;
         String line4 = "  below=" + belowName + " type=" + belowSlab + " belowDy=" + format(belowDy);
 
+        // FROZEN-DY divergence columns: the store's answer vs the live lanes' answer for the
+        // targeted cell. Divergence (or a missing fact where LIVE is lowered) is the one-glance
+        // signature of every frozen-era symptom (flat render, placement pop, ghost outline).
+        // stored = the EFFECTIVE height (what is on screen): the prediction overlay wins here during
+        // the placement window. raw = the committed server fact behind it. Showing only the effective
+        // value would hide the prediction window from the very diagnostic used to judge it, so when
+        // the two disagree this says PREDICTED outright.
+        double stored = SlabAnchorAttachment.storedPlacementDy(client.world, pos);
+        SlabAnchorAttachment.PlacementDyFact backing =
+                SlabAnchorAttachment.rawPlacementDyFact(client.world, pos);
+        double raw = backing.valueOrNaN();
+        boolean predicted = Double.isFinite(stored)
+                && (!backing.present()
+                        || Double.doubleToRawLongBits(raw) != Double.doubleToRawLongBits(stored));
+        double live = SlabSupport.getUnstoredYOffset(client.world, pos, state);
+        boolean diverged = Double.isFinite(stored)
+                ? Math.abs(stored - live) > EPS
+                : (live < -EPS || live > EPS);
+        // FOURTH DOOR: what the chunk MESHER sees. Mesh workers read the store through the client
+        // bridge (a render region has no chunk handle) while every read above goes to the chunk
+        // directly, so a conversion slip on the bridge alone draws the block somewhere else while
+        // stored/raw/live all stay right. Shown beside them and flagged the moment it differs.
+        SlabAnchorAttachment.ClientPlacementDyFactLookup bridge =
+                SlabAnchorAttachment.clientPlacementDyLookup;
+        SlabAnchorAttachment.PlacementDyFact meshFact = bridge == null ? null : bridge.lookup(pos);
+        double mesh = meshFact == null ? Double.NaN : meshFact.valueOrNaN();
+        boolean meshSplit = Double.isFinite(raw) != Double.isFinite(mesh)
+                || (Double.isFinite(raw)
+                        && Double.doubleToRawLongBits(raw) != Double.doubleToRawLongBits(mesh));
+        String line5 = "  frozen=" + (SlabAnchorAttachment.FROZEN_DY_ENABLED ? "ALL"
+                        : SlabAnchorAttachment.isModernPlacement(client.world, pos) ? "cell" : "legacy")
+                + " stored=" + (Double.isFinite(stored) ? format(stored) : "none")
+                + " raw=" + (backing.present() ? format(raw) : "none")
+                + " live=" + format(live)
+                + " mesh=" + (Double.isFinite(mesh) ? format(mesh) : "none")
+                + (predicted ? " PREDICTED" : "")
+                + (diverged ? " *** DIVERGED" : "")
+                + (meshSplit ? " *** MESH-SPLIT" : "");
+
         int color = dy == 0.0d ? 0xffd7d7d7 : (dy < 0.0d ? 0xffffd166 : 0xffff8866);
         drawLine(context, client, line1, 8, 8, color);
         drawLine(context, client, line2, 8, 20, color);
         drawLine(context, client, line3, 8, 32, color);
         drawLine(context, client, line4, 8, 44, color);
+        drawLine(context, client, line5, 8, 56, (diverged || meshSplit) ? 0xffff5566 : color);
     }
 
     private static void drawLine(

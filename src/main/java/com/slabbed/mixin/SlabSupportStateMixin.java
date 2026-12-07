@@ -1,9 +1,12 @@
 package com.slabbed.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.compat.CompatHooks;
 import com.slabbed.compat.CompatSlabSurfaceKind;
 import com.slabbed.util.SlabSupport;
+import com.slabbed.util.FenceCeilingConnection;
 import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
@@ -23,6 +26,7 @@ import net.minecraft.block.enums.DoubleBlockHalf;
 import net.minecraft.block.enums.SlabType;
 import net.minecraft.entity.EntityType;
 import net.minecraft.registry.Registries;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
@@ -48,13 +52,46 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  *       position.</li>
  * </ol>
  *
- * <p><b>Note:</b> collision shapes are intentionally NOT offset. Offsetting
- * them causes the player to clip into full blocks when walking onto them
- * from the slab surface (the step-up from slab top to collision bottom
- * exceeds MC's 0.6 step height for full blocks).
+ * <p>Stored placement mode translates collision exactly once, including cached
+ * shapes and vanilla collision methods that delegate to outline. Its owner
+ * discovery window is extended separately so movement reaches the visible body.
  */
 @Mixin(AbstractBlock.AbstractBlockState.class)
 public abstract class SlabSupportStateMixin {
+
+    private static final ThreadLocal<Boolean> slabbed$readingBaseCollision =
+            ThreadLocal.withInitial(() -> false);
+
+    @WrapMethod(method = "getCollisionShape(Lnet/minecraft/world/BlockView;Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/block/ShapeContext;)Lnet/minecraft/util/shape/VoxelShape;")
+    private VoxelShape slabbed$storedCollision(BlockView world, BlockPos pos, ShapeContext context,
+                                               Operation<VoxelShape> original) {
+        return slabbed$translateCollision(world, pos, () -> original.call(world, pos, context));
+    }
+
+    @WrapMethod(method = "getCollisionShape(Lnet/minecraft/world/BlockView;Lnet/minecraft/util/math/BlockPos;)Lnet/minecraft/util/shape/VoxelShape;")
+    private VoxelShape slabbed$storedCachedCollision(BlockView world, BlockPos pos,
+                                                     Operation<VoxelShape> original) {
+        return slabbed$translateCollision(world, pos, () -> original.call(world, pos));
+    }
+
+    private VoxelShape slabbed$translateCollision(BlockView world, BlockPos pos,
+                                                   java.util.function.Supplier<VoxelShape> original) {
+        if (slabbed$readingBaseCollision.get() || slabbed$isUnsafeAsyncShapeContext(world)
+                || !SlabAnchorAttachment.usesFrozenPlacementHeight(world, pos)) {
+            return original.get();
+        }
+        double dy = SlabSupport.getYOffset(world, pos, (BlockState) (Object) this);
+        VoxelShape shape;
+        slabbed$readingBaseCollision.set(true);
+        try {
+            // Vanilla collision may delegate to outline, or return a cached shape. Both routes
+            // start unshifted and receive the stored translation exactly once (LAW.md).
+            shape = original.get();
+        } finally {
+            slabbed$readingBaseCollision.set(false);
+        }
+        return dy == 0.0d ? shape : shape.offset(0.0d, dy, 0.0d);
+    }
 
     /**
      * Comfort selection shape for lowered floor torches.
@@ -110,10 +147,14 @@ public abstract class SlabSupportStateMixin {
      * offset either, or the authoritative nearest-hit raycast (the activated
      * {@link com.slabbed.util.SlabbedOffsetRaycast}) would target a phantom outline
      * 0.5–1.0 below the rendered block. Mirrors the render zeroing exactly by reusing
-     * the same predicate, so outline and model can never disagree. State-only (pure
-     * {@code instanceof}); safe to call on async outline workers (no world/chunk read).
+     * the same predicate, so outline and model can never disagree. Callers must return from unsafe
+     * async shape workers first because the frozen-height selector reads world/chunk provenance.
      */
-    private static boolean slabbed$isRenderZeroedConnectionBlock(BlockState state) {
+    private static boolean slabbed$isRenderZeroedConnectionBlock(
+            BlockView world, BlockPos pos, BlockState state) {
+        if (SlabAnchorAttachment.usesFrozenPlacementHeight(world, pos)) {
+            return false;
+        }
         Block block = state.getBlock();
         boolean connection = block instanceof FenceBlock
                 || block instanceof WallBlock
@@ -321,7 +362,7 @@ public abstract class SlabSupportStateMixin {
 
         // Fence/wall/pane render un-lowered (see OffsetBlockStateModel.emitBlockQuads);
         // their raycast shape must match, so do not offset it. Mirrors the render path.
-        if (slabbed$isRenderZeroedConnectionBlock(self)) {
+        if (slabbed$isRenderZeroedConnectionBlock(world, pos, self)) {
             return;
         }
 
@@ -377,10 +418,16 @@ public abstract class SlabSupportStateMixin {
             at = @At("RETURN"), cancellable = true)
     private void slabbed$offsetOakFenceAndGrindstoneCollision(BlockView world, BlockPos pos, ShapeContext ctx,
                                                               CallbackInfoReturnable<VoxelShape> cir) {
+        if (slabbed$isUnsafeAsyncShapeContext(world)) {
+            return;
+        }
         BlockState self = (BlockState) (Object) this;
         if (!SlabSupport.isBeta35FenceWallVariantContactObject(self)
                 && !SlabSupport.isBeta35FenceGateContactObject(self)
                 && !self.isOf(Blocks.GRINDSTONE)) {
+            return;
+        }
+        if (SlabAnchorAttachment.usesFrozenPlacementHeight(world, pos)) {
             return;
         }
         double yOff = SlabSupport.getYOffset(world, pos, self);
@@ -395,10 +442,13 @@ public abstract class SlabSupportStateMixin {
             at = @At("RETURN"), cancellable = true)
     private void slabbed$offsetOutline(BlockView world, BlockPos pos, ShapeContext ctx,
                                        CallbackInfoReturnable<VoxelShape> cir) {
+        if (slabbed$readingBaseCollision.get()) {
+            return;
+        }
         // In 1.21.1, getOutlineShape is called by light/opacity workers (Worker-Main, ForkJoinPool)
         // during spawn-prep. SlabSupport.getYOffset accesses chunk/anchor state and can block via
         // CompletableFuture.join, deadlocking the server. Return vanilla shape on those threads.
-        if (slabbed$isUnsafeAsyncShapeContext()) {
+        if (slabbed$isUnsafeAsyncShapeContext(world)) {
             return;
         }
 
@@ -406,13 +456,14 @@ public abstract class SlabSupportStateMixin {
 
         // Avoid carpet recursion: carpets have their own outline mixin and should not be offset here.
         Block block = self.getBlock();
-        if (block instanceof net.minecraft.block.CarpetBlock || isPaleMossCarpet(block)) {
+        if (!SlabAnchorAttachment.usesFrozenPlacementHeight(world, pos)
+                && (block instanceof net.minecraft.block.CarpetBlock || isPaleMossCarpet(block))) {
             return;
         }
 
         // Fence/wall/pane render un-lowered; keep their outline un-offset to match
         // (else the authoritative nearest-hit raycast targets a phantom shape below).
-        if (slabbed$isRenderZeroedConnectionBlock(self)) {
+        if (slabbed$isRenderZeroedConnectionBlock(world, pos, self)) {
             return;
         }
 
@@ -430,6 +481,9 @@ public abstract class SlabSupportStateMixin {
 
         // A vertical chain bridged under a ceiling support renders the elongated 0..1.5 geometry;
         // its outline must span the same range so the visual triad (model/outline/raycast) agrees.
+        VoxelShape connected=FenceCeilingConnection.outline(world,pos,self,yOff,shape);
+        if (connected!=shape) { shape=connected;changed=true; }
+
         if (SlabSupport.isVerticalChainDirectlyUnderCeilingSupport(world, pos, self)) {
             shape = SlabSupport.ceilingBridgedVerticalChainSelectionShape(world, pos, self, shape);
             changed = true;
@@ -444,7 +498,11 @@ public abstract class SlabSupportStateMixin {
         }
     }
 
-    private static boolean slabbed$isUnsafeAsyncShapeContext() {
+    private static boolean slabbed$isUnsafeAsyncShapeContext(BlockView world) {
+        // Server-world shape queries must return before chunk-backed policy reads on any worker.
+        if (world instanceof ServerWorld serverWorld && !serverWorld.getServer().isOnThread()) {
+            return true;
+        }
         String name = Thread.currentThread().getName();
         return name.startsWith("Worker-Main") || name.contains("ForkJoinPool");
     }

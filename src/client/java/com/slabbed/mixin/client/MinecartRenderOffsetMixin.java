@@ -1,5 +1,6 @@
 package com.slabbed.mixin.client;
 
+import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.util.SlabSupport;
 import net.minecraft.block.AbstractRailBlock;
 import net.minecraft.block.BlockState;
@@ -14,10 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Offsets minecart rendering down by 0.5 when the minecart sits on a rail
- * visually anchored to a bottom slab.
- */
+/** Retains the legacy minecart render offset; a cart on a modern rail is positioned physically. */
 @Mixin(MinecartEntityRenderer.class)
 public abstract class MinecartRenderOffsetMixin {
 
@@ -39,6 +37,10 @@ public abstract class MinecartRenderOffsetMixin {
         BlockState blockState = world.getBlockState(pos);
 
         if (!(blockState.getBlock() instanceof AbstractRailBlock)) {
+            return;
+        }
+        // A cart on a rail with modern provenance is positioned physically (MinecartPhysicalOffsetMixin).
+        if (SlabAnchorAttachment.usesFrozenPlacementHeight(world, pos)) {
             return;
         }
 

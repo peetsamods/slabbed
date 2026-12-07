@@ -43,6 +43,7 @@ import net.minecraft.block.enums.SlabType;
 import net.minecraft.block.ShapeContext;
 import net.minecraft.entity.Entity;
 import net.minecraft.registry.Registries;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
@@ -224,17 +225,30 @@ public final class SlabSupport {
     }
 
     /**
-     * True when {@code state} is a vertical chain whose block immediately above is a top/double
-     * slab acting as a ceiling support. Such a chain renders an elongated 0..24 model at dy=0
-     * (see {@code ChainCeilingGeometry}) bridging the half-block gap; its outline/raycast still
-     * derives from the +0.5 ceiling-attach dy via {@link #ceilingBridgedVerticalChainSelectionShape}.
+     * Selects the elongated 0..24 chain geometry that bridges the half-block underside of a flat
+     * TOP slab. For a chain cell with a stored placement height, both the TOP support's visible dy
+     * and the chain's stored dy must be exactly zero; lowered TOP slabs and DOUBLE slabs already meet
+     * a normal translated chain at their underside and must keep the standard model. A legacy chain
+     * cell retains the existing top/double support rule.
      */
     public static boolean isVerticalChainDirectlyUnderCeilingSupport(
             BlockView world, BlockPos pos, BlockState state) {
-        return world != null
-                && pos != null
-                && isBeta35VerticalChainVisibleOwnerObject(state)
-                && isCeilingSupportBottomSurface(world, pos.up());
+        if (world == null || pos == null || !isBeta35VerticalChainVisibleOwnerObject(state)) {
+            return false;
+        }
+        if (!SlabAnchorAttachment.usesFrozenPlacementHeight(world, pos)) {
+            return isCeilingSupportBottomSurface(world, pos.up());
+        }
+
+        BlockPos supportPos = pos.up();
+        BlockState supportState = world.getBlockState(supportPos);
+        if (!isTopSlab(supportState)
+                || Double.doubleToRawLongBits(getYOffset(world, supportPos, supportState))
+                != Double.doubleToRawLongBits(0.0d)) {
+            return false;
+        }
+        double chainDy = SlabAnchorAttachment.storedPlacementDy(world, pos);
+        return Double.doubleToRawLongBits(chainDy) == Double.doubleToRawLongBits(0.0d);
     }
 
     /**
@@ -1170,16 +1184,44 @@ public final class SlabSupport {
         if (state == null || state.isAir()) {
             return 0.0;
         }
-        if (CompatHooks.shouldSkipOffset(state)) {
+
+        // Background server queries must not touch chunk attachments or walk support geometry.
+        // The authoritative server thread resolves and synchronizes the visible value.
+        if (world instanceof ServerWorld serverWorld
+                && !serverWorld.getServer().isOnThread()) {
             return 0.0;
+        }
+        // A player-placed Terrain Slabs slab carries provenance and reads its stored height like any
+        // slab (maintainer ruling, 2026-09-07). Legacy and natural Terrain Slabs cells carry none and
+        // keep the compat skip below, so nothing existing moves and natural terrain never lowers.
+        if (CompatHooks.shouldSkipOffset(state) && !SlabAnchorAttachment.isModernPlacement(world, pos)) {
+            return 0.0;
+        }
+
+        // FROZEN-DY (LAW.md restoration, flag-gated -Dslabbed.frozenDy): answer with the finite height
+        // this block was placed at, stored verbatim — the value the player aimed at, never re-derived
+        // from the current neighbours. A missing / non-finite fact resolves flat and STAYS flat; the
+        // placement-time height is taken explicitly through getUnstoredYOffset instead of this public
+        // read path. Deliberately unconditional: falling through to the live lanes when a fact is
+        // absent is exactly the law violation this store exists to end.
+        if (SlabAnchorAttachment.usesFrozenPlacementHeight(world, pos)) {
+            double frozen = SlabAnchorAttachment.storedPlacementDy(world, pos);
+            return Double.isFinite(frozen) ? frozen : 0.0d;
         }
 
         // Powder snow is a FULL CUBE, so unlike snow layers it matches the "full block on a slab"
         // lowering branch and Slabbed was dropping it -0.5 onto a slab while neighbouring powder
         // snow on full ground stayed flush — leaving a half-block step / DODO across snowy terrain.
-        // PowderSnowBlock is NOT a SnowBlock, so isThinTopLayer never excluded it. It is natural
-        // terrain fill (Terrain Slabs likewise does not lower it), so never offset it: keep all
-        // powder snow flush and consistent.
+        // PowderSnowBlock is NOT a SnowBlock, so isThinTopLayer never excluded it, hence this hard
+        // zero.
+        //
+        // ORDERING (LAW.md): it sits BELOW the frozen branch so it governs the LIVE lanes ONLY. A
+        // block the player actually aimed and placed has a placement fact, and that aimed height must
+        // be readable — a hard zero above the store would make an aimed powder-snow placement
+        // unreadable, which is the law violation the store exists to end. Worldgen / natural powder
+        // snow is never placed through the capture seam, so it carries no fact, falls through here,
+        // and stays flush: the DODO / world-hole protection is intact. The same hard zero is
+        // repeated verbatim in getUnstoredYOffset, which is the placement-time lane reading.
         if (state.getBlock() instanceof PowderSnowBlock) {
             return 0.0;
         }
@@ -1207,6 +1249,49 @@ public final class SlabSupport {
             // Evaluated INSIDE the recursion guard so the isFullCube -> getOutlineShape -> mixin ->
             // getYOffset re-entry returns 0 (no recursion). Takes precedence over the anchor lanes in
             // getYOffsetInner so already-frozen-flat builds also correct; the step-cull hides the seam.
+            double tsBottomFullCubeDy = placedTerrainSlabBottomFullCubeDy(world, pos, state);
+            if (!Double.isNaN(tsBottomFullCubeDy)) {
+                return tsBottomFullCubeDy;
+            }
+            return getYOffsetInner(world, pos, state);
+        } finally {
+            IN_GET_Y_OFFSET.set(Boolean.FALSE);
+        }
+    }
+
+    /**
+     * The explicit placement-time offset reading at {@code pos}: byte-identical to
+     * {@link #getYOffset} except that it omits the frozen-store branch, so it always goes straight to
+     * the live lanes. Read-only and side-effect-free; it shares the same null / air / compat-skip
+     * guards, the same powder-snow hard zero, the same {@link #IN_GET_Y_OFFSET} recursion guard and
+     * the same Terrain Slabs full-cube lane.
+     *
+     * <p>Under frozen-OFF the two entries are the same code. Its callers are exactly the seams that
+     * must judge a cell whose placement fact does not exist yet: the C3 capture in
+     * {@code BlockItemPlacementIntentMixin}, the placement-time classifiers in
+     * {@code SlabAnchorAttachment}, and the scene fixture that authors facts for {@code setBlockState}
+     * terrain. It does not alter {@link #getYOffset} or any lane.
+     */
+    public static double getUnstoredYOffset(BlockView world, BlockPos pos, BlockState state) {
+        if (world == null || pos == null) {
+            return 0.0;
+        }
+        if (state == null || state.isAir()) {
+            return 0.0;
+        }
+        if (CompatHooks.shouldSkipOffset(state)) {
+            return 0.0;
+        }
+        if (state.getBlock() instanceof PowderSnowBlock) {
+            return 0.0;
+        }
+        // Deliberately skips getYOffset's frozen-store / stable-flat policy: this IS the explicit
+        // placement-time offset value, straight from the live lanes.
+        if (IN_GET_Y_OFFSET.get()) {
+            return 0.0;
+        }
+        IN_GET_Y_OFFSET.set(Boolean.TRUE);
+        try {
             double tsBottomFullCubeDy = placedTerrainSlabBottomFullCubeDy(world, pos, state);
             if (!Double.isNaN(tsBottomFullCubeDy)) {
                 return tsBottomFullCubeDy;
@@ -2102,7 +2187,7 @@ public final class SlabSupport {
 
         // FREEZE-ON-PLACE: a structural full block locked FLAT at placement stays at 0 — a
         // slab or lowered carrier added under/beside it later can no longer pull it down
-        // (Maintainer's law: a placed block must not autonomously move). Read before any of the
+        // (LAW 1 (the placement law): a placed block must not autonomously move). Read before any of the
         // geometric lowering below. Decorative followers are never frozen-flat, so they keep
         // tracking their supports.
         if (SlabAnchorAttachment.isFrozenFlat(world, pos)) {
@@ -2561,7 +2646,7 @@ public final class SlabSupport {
      * its navigation full-cube checks. No real {@code world}/{@code pos} is consulted, so the result
      * is deterministic across client / render-region views and cannot trigger the world-hole DODO.
      */
-    private static boolean isOpaqueFullCubeViewIndependent(BlockState state) {
+    public static boolean isOpaqueFullCubeViewIndependent(BlockState state) {
         return state.isOpaque()
                 && state.isFullCube(net.minecraft.world.EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
     }

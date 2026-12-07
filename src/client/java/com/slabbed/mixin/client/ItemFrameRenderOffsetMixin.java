@@ -1,5 +1,6 @@
 package com.slabbed.mixin.client;
 
+import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.util.SlabSupport;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.render.entity.ItemFrameEntityRenderer;
@@ -12,10 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Offsets item frame rendering down by 0.5 when the block the frame is attached to
- * sits above a bottom slab (or slab chain).
- */
+/** Retains the legacy frame rendering path; a frame on a modern cell uses its physical entity position. */
 @Mixin(ItemFrameEntityRenderer.class)
 public abstract class ItemFrameRenderOffsetMixin {
 
@@ -31,6 +29,13 @@ public abstract class ItemFrameRenderOffsetMixin {
 
         BlockPos attachedPos = entity.getAttachedBlockPos();
         if (attachedPos == null) {
+            return;
+        }
+
+        // A frame whose backing cell has modern provenance is positioned physically
+        // (ItemFramePhysicalOffsetMixin); the render-only offset below is for legacy cells.
+        BlockPos backing = attachedPos.offset(entity.getHorizontalFacing().getOpposite());
+        if (SlabAnchorAttachment.usesFrozenPlacementHeight(world, backing)) {
             return;
         }
 

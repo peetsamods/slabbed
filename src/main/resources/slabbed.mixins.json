@@ -3,22 +3,45 @@
   "package": "com.slabbed.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ArmorStandItemOffsetPlacementMixin",
+    "AbstractRailBlockSlopeShapeMixin",
+    "PoweredRailVisualSignalMixin",
+    "LoweredRailSupportNeighborMixin",
     "HangingSignAttachedMixin",
     "CarpetBlockMixin",
     "torch.TorchBlockMixin",
     "SlabSupportBlockMixin",
     "SlabSupportStateMixin",
+    "BlockCollisionDepthWindowMixin",
+    "BoatItemOffsetRaycastMixin",
+    "ItemFramePhysicalOffsetMixin",
+    "PaintingRememberedSeatMixin",
+    "HangingSurvivalOnGridMixin",
+    "MinecartPhysicalOffsetMixin",
+    "PistonPlacementDyTransferMixin",
+    "PistonMovingBlockDyMixin",
+    "SnowBlockStoredSupportMixin",
+    "CampfireCookingParticleMixin",
+    "CampfireSmokeParticleMixin",
+    "DecoratedPotParticleMixin",
+    "LeverParticleMixin",
+    "CandleExtinguishParticleMixin",
+    "ParticleUtilOffsetMixin",
     "TorchParticleAccessor",
     "TorchParticleMixin",
     "WallTorchParticleMixin",
     "RedstoneWireBlockMixin",
+    "RedstoneWireVisualStepMixin",
     "BlockItemPlacementIntentMixin",
     "ServerInteractBlockHitToleranceMixin",
     "BlockOnPlacedAnchorMixin",
     "BlockOnStateReplacedAnchorMixin",
     "FencePaneSlabConnectionMixin",
-    "WallSlabConnectionMixin"
+    "WallSlabConnectionMixin",
+    "ScaffoldingLoweredStandMixin"
   ],
   "client": [],
-  "injectors": { "defaultRequire": 1 }
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

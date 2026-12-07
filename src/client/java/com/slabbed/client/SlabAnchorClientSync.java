@@ -3,6 +3,7 @@ package com.slabbed.client;
 import com.slabbed.Slabbed;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.util.SlabSupport;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -37,6 +38,7 @@ import java.util.Map;
 public final class SlabAnchorClientSync {
     private static final Map<Long, WorldChunk> TRACKED_CHUNKS = new HashMap<>();
     private static final Map<AttachmentSnapshotKey, LongOpenHashSet> ATTACHMENT_SNAPSHOTS = new HashMap<>();
+    private static final Map<Long, Long2ByteOpenHashMap> DY_SNAPSHOTS = new HashMap<>();
     private static boolean initialized;
 
     private record AttachmentSnapshotKey(long chunkPos, AttachmentType<LongOpenHashSet> attachmentType) {
@@ -102,6 +104,34 @@ public final class SlabAnchorClientSync {
             LongOpenHashSet set = clientAttachmentSet(pos, SlabAnchorAttachment.COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE);
             return set != null && set.contains(pos.asLong());
         };
+        SlabAnchorAttachment.clientModernPlacementLookup = pos -> {
+            LongOpenHashSet set = clientAttachmentSet(pos, SlabAnchorAttachment.MODERN_PLACEMENT_TYPE);
+            return set != null && set.contains(pos.asLong());
+        };
+        SlabAnchorAttachment.clientPostPolicyPredictionLookup = pos -> {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            return mc != null && mc.world != null
+                    && SlabAnchorAttachment.clientEffectivePlacementDyLookup != null
+                    && SlabAnchorAttachment.clientEffectivePlacementDyLookup.lookup(pos) != null;
+        };
+        // FROZEN-DY: same bridge for the placement-dy store — mesh threads read heights through
+        // ChunkRendererRegion, which has no chunk-attachment handle. Without this, frozen-ON would
+        // render every stored height flat while outline/raycast honour the store (triad split).
+        SlabAnchorAttachment.clientPlacementDyLookup = pos -> {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc == null || mc.world == null || pos == null) {
+                return null;
+            }
+            WorldChunk chunk = mc.world.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk == null) {
+                return null;
+            }
+            Long2ByteOpenHashMap map = chunk.getAttached(SlabAnchorAttachment.PLACEMENT_DY_TYPE);
+            long key = pos.asLong();
+            return map != null && map.containsKey(key)
+                    ? SlabAnchorAttachment.PlacementDyFact.fromStoredSixteenths(map.get(key))
+                    : SlabAnchorAttachment.PlacementDyFact.absent();
+        };
 
         ClientChunkEvents.CHUNK_LOAD.register(SlabAnchorClientSync::onChunkLoad);
         ClientChunkEvents.CHUNK_UNLOAD.register(SlabAnchorClientSync::onChunkUnload);
@@ -125,6 +155,8 @@ public final class SlabAnchorClientSync {
                 chunk.getAttached(SlabAnchorAttachment.COMPOUND_VISIBLE_SIDE_DOUBLE_SLAB_TYPE));
         logReloadJumpSync("chunkLoad", chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE, null,
                 chunk.getAttached(SlabAnchorAttachment.COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE));
+        logReloadJumpSync("chunkLoad", chunk, SlabAnchorAttachment.MODERN_PLACEMENT_TYPE, null,
+                chunk.getAttached(SlabAnchorAttachment.MODERN_PLACEMENT_TYPE));
 
         // Also handle any attachment value already present at chunk-load time.
         // This covers the case where the chunk attachment sync packet arrived before
@@ -138,6 +170,7 @@ public final class SlabAnchorClientSync {
         scheduleInitialRerenders(chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_SIDE_UPPER_SLAB_TYPE);
         scheduleInitialRerenders(chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_SIDE_DOUBLE_SLAB_TYPE);
         scheduleInitialRerenders(chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE);
+        scheduleInitialRerenders(chunk, SlabAnchorAttachment.MODERN_PLACEMENT_TYPE);
 
         snapshotAttachment(chunk, SlabAnchorAttachment.ANCHOR_TYPE);
         snapshotAttachment(chunk, SlabAnchorAttachment.FROZEN_FLAT_TYPE);
@@ -147,12 +180,25 @@ public final class SlabAnchorClientSync {
         snapshotAttachment(chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_SIDE_UPPER_SLAB_TYPE);
         snapshotAttachment(chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_SIDE_DOUBLE_SLAB_TYPE);
         snapshotAttachment(chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE);
+        snapshotAttachment(chunk, SlabAnchorAttachment.MODERN_PLACEMENT_TYPE);
+
+        // FROZEN-DY: rerender stored-height cells already synced at chunk-load time, then
+        // snapshot the dy map so the poll can catch later attachment syncs.
+        Long2ByteOpenHashMap initialDy = chunk.getAttached(SlabAnchorAttachment.PLACEMENT_DY_TYPE);
+        if (initialDy != null && !initialDy.isEmpty()) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc.worldRenderer != null) {
+                scheduleDyRerenders(mc, initialDy.keySet());
+            }
+        }
+        DY_SNAPSHOTS.put(chunk.getPos().toLong(), copyDyMap(initialDy));
     }
 
     private static void onChunkUnload(ClientWorld world, WorldChunk chunk) {
         long chunkPos = chunk.getPos().toLong();
         TRACKED_CHUNKS.remove(chunkPos);
         ATTACHMENT_SNAPSHOTS.keySet().removeIf(key -> key.chunkPos() == chunkPos);
+        DY_SNAPSHOTS.remove(chunkPos);
     }
 
     private static LongOpenHashSet clientAttachmentSet(
@@ -178,6 +224,7 @@ public final class SlabAnchorClientSync {
         }
 
         for (WorldChunk chunk : new ArrayList<>(TRACKED_CHUNKS.values())) {
+            pollPlacementDyChange(mc, chunk);
             pollAttachmentChange(mc, chunk, SlabAnchorAttachment.ANCHOR_TYPE);
             pollAttachmentChange(mc, chunk, SlabAnchorAttachment.FROZEN_FLAT_TYPE);
             pollAttachmentChange(mc, chunk, SlabAnchorAttachment.LOWERED_SLAB_CARRIER_TYPE);
@@ -186,6 +233,7 @@ public final class SlabAnchorClientSync {
             pollAttachmentChange(mc, chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_SIDE_UPPER_SLAB_TYPE);
             pollAttachmentChange(mc, chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_SIDE_DOUBLE_SLAB_TYPE);
             pollAttachmentChange(mc, chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE);
+            pollAttachmentChange(mc, chunk, SlabAnchorAttachment.MODERN_PLACEMENT_TYPE);
         }
     }
 
@@ -205,6 +253,47 @@ public final class SlabAnchorClientSync {
         scheduleRerendersForSet(mc, oldSet, attachmentType);
         scheduleRerendersForSet(mc, newSet, attachmentType);
         ATTACHMENT_SNAPSHOTS.put(key, newSet);
+    }
+
+    /** FROZEN-DY analog of {@link #pollAttachmentChange}: rerender the union of old/new stored cells. */
+    private static void pollPlacementDyChange(MinecraftClient mc, WorldChunk chunk) {
+        long chunkPos = chunk.getPos().toLong();
+        Long2ByteOpenHashMap oldMap = DY_SNAPSHOTS.get(chunkPos);
+        Long2ByteOpenHashMap newMap = copyDyMap(chunk.getAttached(SlabAnchorAttachment.PLACEMENT_DY_TYPE));
+        boolean oldEmpty = oldMap == null || oldMap.isEmpty();
+        boolean newEmpty = newMap == null || newMap.isEmpty();
+        if ((oldEmpty && newEmpty) || (!oldEmpty && !newEmpty && oldMap.equals(newMap))) {
+            return;
+        }
+        if (!oldEmpty) {
+            scheduleDyRerenders(mc, oldMap.keySet());
+        }
+        if (!newEmpty) {
+            scheduleDyRerenders(mc, newMap.keySet());
+        }
+        DY_SNAPSHOTS.put(chunkPos, newMap);
+    }
+
+    private static Long2ByteOpenHashMap copyDyMap(Long2ByteOpenHashMap map) {
+        return map == null ? null : new Long2ByteOpenHashMap(map);
+    }
+
+    private static void scheduleDyRerenders(MinecraftClient mc, it.unimi.dsi.fastutil.longs.LongSet keys) {
+        if (mc.world == null || mc.worldRenderer == null) {
+            return;
+        }
+        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        for (long packed : keys) {
+            mutable.set(packed);
+            BlockPos pos = mutable.toImmutable();
+            BlockState current = mc.world.getBlockState(pos);
+            if (current != null) {
+                // Height attachments can change without changing the vanilla block state.
+                // The model-equality shortcut would discard this redraw.
+                mc.worldRenderer.scheduleBlockRenders(pos.getX(), pos.getY(), pos.getZ(),
+                        pos.getX(), pos.getY(), pos.getZ());
+            }
+        }
     }
 
     private static void snapshotAttachment(
@@ -266,7 +355,9 @@ public final class SlabAnchorClientSync {
                 if (SlabAnchorAttachment.isCompoundVisibleAttachmentType(attachmentType)) {
                     scheduleCompoundVisibleRenderRefresh(mc, rerenderPos, current, attachmentType);
                 } else {
-                    mc.worldRenderer.scheduleBlockRerenderIfNeeded(rerenderPos, current, current);
+                    mc.worldRenderer.scheduleBlockRenders(
+                            rerenderPos.getX(), rerenderPos.getY(), rerenderPos.getZ(),
+                            rerenderPos.getX(), rerenderPos.getY(), rerenderPos.getZ());
                 }
             }
         }
@@ -309,6 +400,9 @@ public final class SlabAnchorClientSync {
         }
         if (attachmentType == SlabAnchorAttachment.COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE) {
             return "compoundVisibleOwnerTopSlab";
+        }
+        if (attachmentType == SlabAnchorAttachment.MODERN_PLACEMENT_TYPE) {
+            return "modernPlacement";
         }
         return "unknownAttachment";
     }

@@ -1,10 +1,16 @@
 package com.slabbed.anchor;
 
 import java.util.function.Predicate;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.slabbed.Slabbed;
 import com.slabbed.util.SlabSupport;
 import com.slabbed.util.RuntimeDiagnostics;
+import com.slabbed.upgrade.WorldUpgradeRuntimePolicy;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentSyncPredicate;
@@ -23,6 +29,7 @@ import net.minecraft.network.codec.PacketCodec;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Box;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.BlockView;
 import net.minecraft.world.World;
@@ -71,6 +78,34 @@ public final class SlabAnchorAttachment {
     public static Predicate<BlockPos> clientCompoundVisibleSideUpperSlabLookup = null;
     public static Predicate<BlockPos> clientCompoundVisibleSideDoubleSlabLookup = null;
     public static Predicate<BlockPos> clientCompoundVisibleOwnerTopSlabLookup = null;
+    public static Predicate<BlockPos> clientModernPlacementLookup = null;
+    public static Predicate<BlockPos> clientPostPolicyPredictionLookup = null;
+
+    /**
+     * Client-side fallback for placement-dy reads issued by chunk render paths that receive a
+     * non-{@link World} {@link net.minecraft.world.BlockView} (e.g. {@code ChunkRendererRegion}).
+     * Same seam family as the marker lookups above; installed by {@code SlabAnchorClientSync}.
+     * Without it, mesh-thread reads under frozen-ON would answer absent and render every stored
+     * height flat while outline/raycast (client-World reads) honour the store — a visual-triad
+     * split. Null on a dedicated server.
+     */
+    public interface ClientPlacementDyFactLookup {
+        PlacementDyFact lookup(BlockPos pos);
+    }
+
+    public static ClientPlacementDyFactLookup clientPlacementDyLookup = null;
+
+    /**
+     * Overlay-aware client read (Slice 2i). Answers the CLIENT PREDICTION OVERLAY's value for a cell
+     * whose placement the client just predicted and whose authoritative fact has not been synced yet,
+     * and {@code null} for every other cell so the read falls through to the backing store.
+     * Installed by {@code PlacementDyPredictionClient}; null on a dedicated server.
+     *
+     * <p>Deliberately a SECOND field rather than a change to {@link #clientPlacementDyLookup}:
+     * {@link #rawPlacementDyFact} must stay non-overlaying so debug surfaces, and the overlay's own
+     * retirement condition, can still see the raw authoritative truth.
+     */
+    public static ClientPlacementDyFactLookup clientEffectivePlacementDyLookup = null;
 
     private static final Identifier ANCHOR_ID = Identifier.of(Slabbed.MOD_ID, "slab_anchors");
     private static final Identifier FROZEN_FLAT_ID = Identifier.of(Slabbed.MOD_ID, "frozen_flat");
@@ -86,6 +121,8 @@ public final class SlabAnchorAttachment {
             Identifier.of(Slabbed.MOD_ID, "compound_visible_side_double_slabs");
     private static final Identifier COMPOUND_VISIBLE_OWNER_TOP_SLAB_ID =
             Identifier.of(Slabbed.MOD_ID, "compound_visible_owner_top_slabs");
+    private static final Identifier PLACEMENT_DY_ID = Identifier.of(Slabbed.MOD_ID, "placement_dy");
+    private static final Identifier MODERN_PLACEMENT_ID = Identifier.of(Slabbed.MOD_ID, "modern_placements");
 
     /**
      * Codec for the anchor set.  Backed by {@code long[]} so the NBT representation is
@@ -115,6 +152,16 @@ public final class SlabAnchorAttachment {
      */
     static PacketCodec<RegistryByteBuf, LongOpenHashSet> packetCodecForTesting() {
         return PACKET_CODEC;
+    }
+
+    /**
+     * Package-private proof seam for the placement-dy capacity regression test, mirroring
+     * {@link #packetCodecForTesting()}. Returns the exact codec registered on
+     * {@link #PLACEMENT_DY_TYPE}, so the test cannot exercise a duplicate approximation of the
+     * production sync path.
+     */
+    static PacketCodec<RegistryByteBuf, Long2ByteOpenHashMap> dyMapPacketCodecForTesting() {
+        return DY_MAP_PACKET_CODEC;
     }
 
     public static final AttachmentType<LongOpenHashSet> ANCHOR_TYPE =
@@ -174,6 +221,411 @@ public final class SlabAnchorAttachment {
                     .persistent(SET_CODEC)
                     .syncWith(PACKET_CODEC, AttachmentSyncPredicate.all())
             );
+    public static final AttachmentType<LongOpenHashSet> MODERN_PLACEMENT_TYPE =
+            AttachmentRegistry.<LongOpenHashSet>create(MODERN_PLACEMENT_ID, builder -> builder
+                    .persistent(SET_CODEC)
+                    .syncWith(PACKET_CODEC, AttachmentSyncPredicate.all())
+            );
+
+    // ── FROZEN-DY value store (LAW.md restoration, Slice 2b) ──────────────────────────
+    // The law: a block's height is decided ONCE at placement and STAYS. Unlike the presence flags
+    // above, this records the actual height (a double) per position, so a read answers with the exact
+    // value the player aimed at — never a value derived afresh from the current neighbours. Synced to
+    // clients exactly like the flags, so the frozen height is what renders.
+
+    private record DyEntry(long pos, double dy) {
+    }
+
+    /** Presence and raw bits are one indivisible C3 authority fact. */
+    public record PlacementDyFact(boolean present, long rawBits) {
+        /**
+         * PERF: {@code absent()} is the answer for every cell in ordinary terrain, and the chunk
+         * mesher asks it many times per non-air block per section compile. A fresh record per ask is
+         * pure garbage on the mesh worker threads. The value is a constant, the record is immutable,
+         * and its {@code equals} is value-based, so one shared instance is indistinguishable from a
+         * fresh one at every call site.
+         */
+        private static final PlacementDyFact ABSENT = new PlacementDyFact(false, 0L);
+
+        public static PlacementDyFact absent() {
+            return ABSENT;
+        }
+
+        /**
+         * The ONE door from a stored byte of sixteenths back to a height. Every reader of
+         * {@link #PLACEMENT_DY_TYPE} — the direct chunk read and the client mesh bridge alike —
+         * comes through here. Do not add a factory that takes a {@code double} height: a stored
+         * byte passed to it widens silently (-8 sixteenths reads as -8.0 blocks), the compiler
+         * says nothing, and the block is drawn eight blocks underground while every direct read
+         * stays right. {@code storedByteReadsAsTheSameHeightThroughEveryDoor} pins this.
+         */
+        public static PlacementDyFact fromStoredSixteenths(byte sixteenths) {
+            return new PlacementDyFact(true, Double.doubleToRawLongBits(dequantiseDy(sixteenths)));
+        }
+
+        public double valueOrNaN() {
+            return present ? Double.longBitsToDouble(rawBits) : Double.NaN;
+        }
+    }
+
+    /**
+     * Sixteenths of a block: the vanilla pixel grid, and a power of two so the maths is exact.
+     *
+     * <p>Ported from the Fabric 1.21.11 line 2026-09-03 together with
+     * {@link ChunkPositionDyMapPacketCodec}. Before it, this store held a raw {@code double} per
+     * cell and synchronized sixteen bytes per stored height with no grouping and no write guard —
+     * measurably worse than the eight-byte marker sets that already had to be compacted for issue
+     * #38. {@code PlacementDyAttachmentCapacityTest} proved the consequence: 1,024 stored heights
+     * in one chunk (four tiled sixteen-by-sixteen layers, an ordinary afternoon of building)
+     * encoded to 32,768 bytes and threw straight out of {@code setAttached}.
+     */
+    private static final double QUANTUM_DENOMINATOR = 16.0;
+
+    /** Sentinel for "this height cannot be represented exactly on the stored grid". */
+    public static final int UNREPRESENTABLE = Integer.MIN_VALUE;
+
+    /**
+     * Largest number of bytes this attachment may encode to.
+     *
+     * <p>Fabric rejects a synchronized attachment whose Netty backing array exceeds 32,502 bytes,
+     * and Netty rounds that array up to a power of two, so 16,384 is the largest capacity that
+     * clears the ceiling and a write of 16,385 bytes is already over. Fabric prefixes one boolean
+     * of its own, leaving 16,383 for the codec — the same arithmetic that made 2,047 raw longs fit
+     * and 2,048 fail in issue #38, restated for this attachment.
+     */
+    static final int SYNC_SAFE_ENCODED_BYTES = 16_383;
+
+    /** One WARN per session when a chunk saturates, not one per click there. */
+    private static volatile boolean dyBudgetReported = false;
+
+    /**
+     * The exact sixteenth-grid value for {@code dy}, or {@link #UNREPRESENTABLE} when the height is
+     * not finite or does not land exactly on the grid. An off-grid height is DECLINED, never
+     * rounded: rounding would silently move a placed block, which is the one thing LAW.md forbids.
+     */
+    public static int quantiseDy(double dy) {
+        if (!Double.isFinite(dy)) {
+            return UNREPRESENTABLE;
+        }
+        double sixteenths = dy * QUANTUM_DENOMINATOR;
+        int rounded = (int) Math.rint(sixteenths);
+        if (Math.abs(sixteenths - rounded) > 1.0e-9d) {
+            return UNREPRESENTABLE;
+        }
+        if (rounded < Byte.MIN_VALUE || rounded > Byte.MAX_VALUE) {
+            return UNREPRESENTABLE;
+        }
+        return rounded;
+    }
+
+    /** The stored grid value back as a height. Exact: both sides are powers of two. */
+    public static double dequantiseDy(byte sixteenths) {
+        return sixteenths / QUANTUM_DENOMINATOR;
+    }
+
+    private static Long2ByteOpenHashMap newDyMap() {
+        return new Long2ByteOpenHashMap();
+    }
+
+    /**
+     * Disk form: packed positions beside their quantised heights, both in ascending position order
+     * so a save is stable.
+     */
+    private static final Codec<Long2ByteOpenHashMap> DY_MAP_CODEC = RecordCodecBuilder.create(
+            inst -> inst.group(
+                    Codec.LONG_STREAM.fieldOf("positions")
+                            .forGetter(map -> java.util.stream.LongStream.of(sortedDyPositions(map))),
+                    Codec.INT_STREAM.fieldOf("dy_sixteenths")
+                            .forGetter(map -> java.util.stream.IntStream.of(
+                                    dyHeightsInPositionOrder(map)))
+            ).apply(inst, SlabAnchorAttachment::dyMapFromStreams));
+
+    private static long[] sortedDyPositions(Long2ByteOpenHashMap map) {
+        long[] positions = map.keySet().toLongArray();
+        java.util.Arrays.sort(positions);
+        return positions;
+    }
+
+    private static int[] dyHeightsInPositionOrder(Long2ByteOpenHashMap map) {
+        long[] positions = sortedDyPositions(map);
+        int[] heights = new int[positions.length];
+        for (int i = 0; i < positions.length; i++) {
+            heights[i] = map.get(positions[i]);
+        }
+        return heights;
+    }
+
+    private static Long2ByteOpenHashMap dyMapFromStreams(
+            java.util.stream.LongStream positions, java.util.stream.IntStream heights) {
+        long[] p = positions.toArray();
+        int[] h = heights.toArray();
+        Long2ByteOpenHashMap map = newDyMap();
+        int n = Math.min(p.length, h.length);
+        for (int i = 0; i < n; i++) {
+            map.put(p[i], (byte) h[i]);
+        }
+        return map;
+    }
+
+    /**
+     * Wire form: {@link ChunkPositionDyMapPacketCodec}, which groups by 16-cubed section, stores
+     * occupancy as a non-empty-word mask, and stores heights as a per-section palette. The height
+     * alphabet a real build produces is tiny, so a section built on one lowered surface costs a
+     * single palette byte for the whole section.
+     */
+    private static final PacketCodec<RegistryByteBuf, Long2ByteOpenHashMap> DY_MAP_PACKET_CODEC =
+            ChunkPositionDyMapPacketCodec.INSTANCE;
+
+    public static final AttachmentType<Long2ByteOpenHashMap> PLACEMENT_DY_TYPE =
+            AttachmentRegistry.<Long2ByteOpenHashMap>create(PLACEMENT_DY_ID, builder -> builder
+                    .persistent(DY_MAP_CODEC)
+                    .syncWith(DY_MAP_PACKET_CODEC, AttachmentSyncPredicate.all())
+            );
+
+    /**
+     * Whole-world override for the stored-height reader (LAW.md restoration): when true, EVERY cell
+     * reads its stored placement height and a missing fact resolves stable-flat, regardless of
+     * provenance. Shipped default false.
+     *
+     * <p>The shipped mode is per-cell provenance — see {@link #usesFrozenPlacementHeight}: a cell
+     * placed by an item under this line's placement policy carries a modern marker and reads its
+     * stored height; a cell without one (blocks from before this version, worldgen, structures,
+     * {@code /setblock}) keeps the live read lanes, so upgrading a world moves nothing. There is no
+     * retro-migration on this line: a legacy cell never acquires a stored value from its live geometry.
+     *
+     * <p>{@code -Dslabbed.frozenDy=true} remains the opt-in for whole-world frozen reads. Deliberately
+     * MUTABLE: fixtures and law rows flip it in-process to run a single scenario under whole-world
+     * frozen reads while the rest of the suite stays on the shipped configuration.
+     */
+    public static boolean FROZEN_DY_ENABLED =
+            Boolean.parseBoolean(System.getProperty("slabbed.frozenDy", "false"));
+
+    /**
+     * Writes a server-authoritative C3 batch with at most one attachment publication per chunk.
+     *
+     * @param rawBitsByPos raw {@code Double.doubleToRawLongBits} height per cell
+     * @return the number of cells whose stored fact actually changed
+     */
+    public static int writePlacementDyBatch(World world, Map<BlockPos, Long> rawBitsByPos) {
+        if (world == null || world.isClient() || rawBitsByPos == null || rawBitsByPos.isEmpty()) {
+            return 0;
+        }
+        LinkedHashMap<BlockPos, PlacementDyFact> facts = new LinkedHashMap<>();
+        for (Map.Entry<BlockPos, Long> entry : rawBitsByPos.entrySet()) {
+            double value = Double.longBitsToDouble(entry.getValue());
+            if (!Double.isFinite(value)) {
+                throw new IllegalArgumentException("non-finite placement dy batch value");
+            }
+            facts.put(entry.getKey().toImmutable(), new PlacementDyFact(true, entry.getValue()));
+        }
+        return writePlacementDyFactsInternal(world, facts);
+    }
+
+    /**
+     * COPY-ON-WRITE: the attached map is never mutated in place (a live map handed out to a render
+     * thread must stay stable), and each touched chunk publishes exactly ONCE, at the end. An
+     * unchanged value short-circuits before the chunk is marked, so an idempotent rewrite publishes
+     * nothing at all.
+     */
+    private static int writePlacementDyFactsInternal(World world, Map<BlockPos, PlacementDyFact> facts) {
+        IdentityHashMap<WorldChunk, Long2ByteOpenHashMap> copies = new IdentityHashMap<>();
+        IdentityHashMap<WorldChunk, Boolean> changedChunks = new IdentityHashMap<>();
+        int writes = 0;
+        for (Map.Entry<BlockPos, PlacementDyFact> entry : facts.entrySet()) {
+            BlockPos pos = entry.getKey();
+            PlacementDyFact desired = entry.getValue();
+            if (pos == null || desired == null) {
+                continue;
+            }
+            WorldChunk chunk = world.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk == null) {
+                continue;
+            }
+            Long2ByteOpenHashMap map = copies.computeIfAbsent(chunk, ignored -> {
+                Long2ByteOpenHashMap existing = chunk.getAttached(PLACEMENT_DY_TYPE);
+                return existing == null ? newDyMap() : new Long2ByteOpenHashMap(existing);
+            });
+            long key = pos.asLong();
+            PlacementDyFact current = map.containsKey(key)
+                    ? PlacementDyFact.fromStoredSixteenths(map.get(key))
+                    : PlacementDyFact.absent();
+            if (current.equals(desired)) {
+                continue;
+            }
+            if (desired.present()) {
+                double value = Double.longBitsToDouble(desired.rawBits());
+                if (!Double.isFinite(value)) {
+                    throw new IllegalArgumentException("non-finite authoritative placement dy");
+                }
+                int quantised = quantiseDy(value);
+                if (quantised == UNREPRESENTABLE) {
+                    // DECLINED, never rounded: a rounded height is a moved block, and LAW.md
+                    // forbids a placed block moving. The cell keeps whatever the live lanes
+                    // answer for it, exactly as it would with no fact at all.
+                    if (TRACE) {
+                        Slabbed.LOGGER.info(
+                                "[PLACEMENT_DY] declined pos={} dy={} reason=not_on_sixteenth_grid",
+                                pos.toShortString(), value);
+                    }
+                    continue;
+                }
+                Long2ByteOpenHashMap candidate = new Long2ByteOpenHashMap(map);
+                candidate.put(key, (byte) quantised);
+                if (ChunkPositionDyMapPacketCodec.encodedByteLength(candidate)
+                        > SYNC_SAFE_ENCODED_BYTES) {
+                    // The chunk is saturated. Decline the new fact rather than let setAttached
+                    // throw and take the whole chunk's synchronization down with it; the cell
+                    // falls back to the live lanes, which is this line's pre-store behaviour.
+                    if (!dyBudgetReported) {
+                        dyBudgetReported = true;
+                        Slabbed.LOGGER.warn(
+                                "[PLACEMENT_DY] chunk {},{} is at its synchronization budget ({} "
+                                        + "bytes); further placement heights there are not stored. "
+                                        + "This message appears once per session.",
+                                chunk.getPos().x, chunk.getPos().z, SYNC_SAFE_ENCODED_BYTES);
+                    }
+                    continue;
+                }
+                map.put(key, (byte) quantised);
+            } else {
+                map.remove(key);
+            }
+            changedChunks.put(chunk, Boolean.TRUE);
+            writes++;
+        }
+        for (WorldChunk chunk : changedChunks.keySet()) {
+            chunk.setAttached(PLACEMENT_DY_TYPE, copies.get(chunk));
+        }
+        return writes;
+    }
+
+    /**
+     * The frozen placement height at {@code pos}, or {@link Double#NaN} if none is known.
+     *
+     * <p>On a CLIENT view the prediction overlay is authoritative ahead of the backing store: a cell
+     * whose placement this client just predicted has no synced fact yet, and answering absent for it
+     * is exactly the "renders flat, then snaps down" transient (Slice 2i). Every other cell, and
+     * every server view, reads the backing store unchanged.
+     */
+    public static double storedPlacementDy(BlockView world, BlockPos pos) {
+        if (pos == null) {
+            return Double.NaN;
+        }
+        boolean clientView = !(world instanceof World w) || w.isClient();
+        if (clientView) {
+            ClientPlacementDyFactLookup overlay = clientEffectivePlacementDyLookup;
+            if (overlay != null) {
+                PlacementDyFact effective = overlay.lookup(pos);
+                if (effective != null) {
+                    return effective.valueOrNaN();
+                }
+            }
+        }
+        return rawPlacementDyFact(world, pos).valueOrNaN();
+    }
+
+    private static WorldChunk placementReadChunk(World world, BlockPos pos) {
+        int x = pos.getX() >> 4;
+        int z = pos.getZ() >> 4;
+        // Shape queries can read placement data during unload, when a full chunk cannot be requested.
+        return world instanceof ServerWorld serverWorld
+                ? serverWorld.getChunkManager().getWorldChunk(x, z)
+                : world.getChunk(x, z);
+    }
+
+    /** True only for a cell placed by an item under the placement policy (modern provenance). */
+    public static boolean isModernPlacement(BlockView world, BlockPos pos) {
+        if (pos == null) {
+            return false;
+        }
+        if (!(world instanceof World w)) {
+            return clientModernPlacementLookup != null && clientModernPlacementLookup.test(pos);
+        }
+        WorldChunk chunk = placementReadChunk(w, pos);
+        LongOpenHashSet set = chunk == null ? null : chunk.getAttached(MODERN_PLACEMENT_TYPE);
+        return set != null && set.contains(pos.asLong());
+    }
+
+    /**
+     * Selects the frozen reader for a cell: every cell under the whole-world override; otherwise a
+     * cell with modern provenance, or — on the client only — a cell the prediction overlay owns.
+     */
+    public static boolean usesFrozenPlacementHeight(BlockView world, BlockPos pos) {
+        if (FROZEN_DY_ENABLED) {
+            return true;
+        }
+        if (isModernPlacement(world, pos)) {
+            return true;
+        }
+        // A server never consults the integrated client's prediction overlay. Only the client World
+        // or its render-region bridge may select the modern path before provenance sync arrives.
+        if (world instanceof World w && !w.isClient()) {
+            return false;
+        }
+        return clientPostPolicyPredictionLookup != null && clientPostPolicyPredictionLookup.test(pos)
+                && clientEffectivePlacementDyLookup != null
+                && clientEffectivePlacementDyLookup.lookup(pos) != null;
+    }
+
+    /** Marks accepted item-placement cells with modern provenance (the policy is unconditional here). */
+    public static int markPostPolicyPlacements(World world, Iterable<BlockPos> positions) {
+        if (world == null || world.isClient() || positions == null
+                || !WorldUpgradeRuntimePolicy.authorsModernPlacements(world)) {
+            return 0;
+        }
+        int writes = 0;
+        for (BlockPos pos : positions) {
+            if (pos != null && addToAttachment(world, pos, MODERN_PLACEMENT_TYPE, "modern_placement")) {
+                writes++;
+            }
+        }
+        return writes;
+    }
+
+    /** Restores modern provenance captured before an existing block entered piston movement. */
+    public static int restoreTransferredModernPlacements(World world, Iterable<BlockPos> positions) {
+        if (world == null || world.isClient() || positions == null) {
+            return 0;
+        }
+        int writes = 0;
+        for (BlockPos pos : positions) {
+            if (pos != null && addToAttachment(world, pos, MODERN_PLACEMENT_TYPE, "modern_placement")) {
+                writes++;
+            }
+        }
+        return writes;
+    }
+
+    /**
+     * Direct authoritative backing read. A non-{@link World} view (a client render region) has no
+     * chunk handle, so it resolves through {@link #clientPlacementDyLookup} — the same client-world
+     * bridge the marker lookups use — and answers absent only when no bridge is installed
+     * (dedicated server) or the client world has no fact.
+     */
+    public static PlacementDyFact rawPlacementDyFact(BlockView world, BlockPos pos) {
+        if (pos == null) {
+            return PlacementDyFact.absent();
+        }
+        if (!(world instanceof World w)) {
+            ClientPlacementDyFactLookup lookup = clientPlacementDyLookup;
+            if (lookup != null) {
+                PlacementDyFact fact = lookup.lookup(pos);
+                if (fact != null) {
+                    return fact;
+                }
+            }
+            return PlacementDyFact.absent();
+        }
+        WorldChunk chunk = placementReadChunk(w, pos);
+        if (chunk == null) {
+            return PlacementDyFact.absent();
+        }
+        Long2ByteOpenHashMap map = chunk.getAttached(PLACEMENT_DY_TYPE);
+        long key = pos.asLong();
+        return (map != null && map.containsKey(key))
+                ? PlacementDyFact.fromStoredSixteenths(map.get(key))
+                : PlacementDyFact.absent();
+    }
 
     /**
      * Triggers static-init class loading. Call once from the mod entrypoint so the
@@ -188,7 +640,9 @@ public final class SlabAnchorAttachment {
                 || COMPOUND_VISIBLE_SIDE_LOWER_SLAB_TYPE == null
                 || COMPOUND_VISIBLE_SIDE_UPPER_SLAB_TYPE == null
                 || COMPOUND_VISIBLE_SIDE_DOUBLE_SLAB_TYPE == null
-                || COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE == null) {
+                || COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE == null
+                || MODERN_PLACEMENT_TYPE == null
+                || PLACEMENT_DY_TYPE == null) {
             throw new IllegalStateException("SlabAnchorAttachment failed to register");
         }
     }
@@ -267,7 +721,7 @@ public final class SlabAnchorAttachment {
 
     /**
      * FREEZE-ON-PLACE: locks a piece's lowered height at the moment it is placed so it
-     * NEVER autonomously moves afterwards. Maintainer's law — "a placed block must stay in
+     * NEVER autonomously moves afterwards. LAW 1 (the placement law) — "a placed block must stay in
      * that spot and not autonomously pop." Once a piece is recorded here, the lowered
      * dy is read from the persistent anchor and {@code getYOffsetInner} never recomputes
      * it, so breaking a neighbour / source can no longer un-lower it (the pop) and the
@@ -287,7 +741,15 @@ public final class SlabAnchorAttachment {
         if (isAnchored(world, pos) || isFrozenFlat(world, pos)) {
             return;
         }
-        double dy = SlabSupport.getYOffset(world, pos, state);
+        // SUBJECT reading: the placement fact for THIS cell is published only after
+        // {@code BlockItem.place} returns, so at {@code onPlaced} time the public read still answers
+        // with the stable-flat stand-in and every genuinely lowered placement would classify as FLAT.
+        // Take the explicit placement-time reading instead — the documented read-only entry for
+        // exactly this seam. Under frozen-OFF the two entries are provably the same code, so this is
+        // byte-identical there. SUPPORT / neighbour terms below stay on the public read: those are
+        // different cells whose facts already exist, or fact-less scenery that must keep reading
+        // exactly as it is drawn.
+        double dy = SlabSupport.getUnstoredYOffset(world, pos, state);
         // Only STRUCTURAL pieces (ordinary full blocks and slabs) freeze. Decorative followers
         // (lanterns, torches, hangers, signs, the crafting-table/BE "objects", …) must stay fully
         // GEOMETRIC so they always track their support's current surface — exactly the anchor
@@ -310,7 +772,7 @@ public final class SlabAnchorAttachment {
             return;
         }
         // dy ≈ 0: lock the FLAT height of a structural piece so a slab / lowered carrier placed
-        // under or beside it later can no longer pull it down (Maintainer's "placed slab under a
+        // under or beside it later can no longer pull it down (the maintainer's "placed slab under a
         // floating block must not lower it"). Natural (terrain / setBlockState, which never calls
         // onPlaced) pieces stay fully geometric.
         addToAttachment(world, pos, FROZEN_FLAT_TYPE, "frozen_flat");
@@ -514,6 +976,20 @@ public final class SlabAnchorAttachment {
                 "compound_visible_side_double_slab");
         removeFromAttachment(world, pos, COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE,
                 "compound_visible_owner_top_slab");
+        removeFromAttachment(world, pos, MODERN_PLACEMENT_TYPE, "modern_placement");
+        // FROZEN-DY: the stored placement height dies with the block, so a fresh placement in the same
+        // cell captures its own aim from scratch. Copy-on-write, exactly like the writer.
+        if (world != null && !world.isClient()) {
+            WorldChunk dyChunk = world.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
+            if (dyChunk != null) {
+                Long2ByteOpenHashMap dyMap = dyChunk.getAttached(PLACEMENT_DY_TYPE);
+                if (dyMap != null && dyMap.containsKey(pos.asLong())) {
+                    Long2ByteOpenHashMap copy = new Long2ByteOpenHashMap(dyMap);
+                    copy.remove(pos.asLong());
+                    dyChunk.setAttached(PLACEMENT_DY_TYPE, copy);
+                }
+            }
+        }
     }
 
     public static void removePersistentLoweredSlabCarrier(World world, BlockPos pos) {
@@ -1134,12 +1610,18 @@ public final class SlabAnchorAttachment {
             BlockPos pos,
             BlockState state
     ) {
+        // SUBJECT reading (same seam as freezeLoweredOnPlace): this qualifier judges the cell being
+        // placed RIGHT NOW, and that cell's fact publishes only after {@code BlockItem.place} returns.
+        // The public read would answer with the stable-flat stand-in and disqualify every genuine
+        // -0.5 landing, so the subject term takes the explicit placement-time reading. The SUPPORT
+        // term below stays on the public read — a different cell whose fact already exists. Under
+        // frozen-OFF the two entries are provably the same code, so this is byte-identical there.
         if (world == null || pos == null || state == null
                 || !(state.getBlock() instanceof SlabBlock)
                 || !state.contains(SlabBlock.TYPE)
                 || state.get(SlabBlock.TYPE) != SlabType.BOTTOM
                 || !state.getFluidState().isEmpty()
-                || SlabSupport.getYOffset(world, pos, state) != -0.5) {
+                || SlabSupport.getUnstoredYOffset(world, pos, state) != -0.5) {
             return false;
         }
         BlockPos belowPos = pos.down();

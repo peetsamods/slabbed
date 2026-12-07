@@ -4,35 +4,59 @@
   "version": "1.0.0",
   "name": "Slabbed GameTest",
   "environment": "*",
+  "mixins": [
+    "slabbed-gametest.mixins.json"
+  ],
   "provides": [
     "terrain_slabs",
     "terrainslabs"
   ],
   "entrypoints": {
     "main": [
-      "com.slabbed.test.TerrainSlabsTestShim"
+      "com.slabbed.test.TerrainSlabsTestShim",
+      "com.slabbed.test.Issue78LightShapeLookupProbe",
+      "com.slabbed.test.ParticleDisplayLazyFixtures"
     ],
     "client": [
-      "com.slabbed.test.Mc1211GoblinRouteClientEntrypoint"
+      "com.slabbed.test.AttachmentRemeshProbe",
+      "com.slabbed.test.ExtendedDepthClientProbe",
+      "com.slabbed.test.Mc1211GoblinRouteClientEntrypoint",
+      "com.slabbed.test.KeepOnlyReopenProbe",
+      "com.slabbed.test.ParticleDisplayClientProbe"
     ],
     "fabric-gametest": [
       "com.slabbed.test.Mc1211GoblinRouteCanaryGameTest",
       "com.slabbed.test.SlabbedLabFixtureTest",
       "com.slabbed.test.ChainSurvivalReproTest",
       "com.slabbed.test.OffsetRaycastTargetingTest",
+      "com.slabbed.test.ExtendedDepthEntityBehaviorTest",
+      "com.slabbed.test.HangingSeatRememberedTest",
+      "com.slabbed.test.StateChangeAnchorTest",
+      "com.slabbed.test.WallSignAboveSlabTest",
+      "com.slabbed.test.ExtendedDepthShapeTest",
+      "com.slabbed.test.ExtendedDepthPlacementTest",
+      "com.slabbed.test.ExtendedDepthChainContactTest",
+      "com.slabbed.test.ExtendedDepthOperationTest",
+      "com.slabbed.test.ParticleDisplayCoverageTest",
+      "com.slabbed.test.DecoratedPotParticleTest",
+      "com.slabbed.test.ParticleUtilParticleTest",
       "com.slabbed.test.RedstoneWireConnectionTest",
       "com.slabbed.test.BottomSlabSpawnProofTest",
-      "com.slabbed.anchor.FrozenFlatAttachmentCapacityTest"
-    ],
-    "fabric-client-gametest": [
-      "com.slabbed.test.SlabbedLabCompatibleLoweredSlabLanePredicateBoundaryClientGameTest",
-      "com.slabbed.test.SlabbedLabUltraGoblin2StressClientGameTest",
-      "com.slabbed.test.SlabbedLabLoweredSidePlacementLiveReproClientGameTest",
-      "com.slabbed.test.SlabbedLabRenderRegionLoweredCarrierBridgeClientGameTest",
-      "com.slabbed.test.SlabbedLabModelDySingleOwnerAuditClientGameTest",
-      "com.slabbed.test.SlabbedLabBeta4CompoundLoweredFullBlockCollapseClientGameTest",
-      "com.slabbed.test.SlabbedLabBeta4CompoundContractMatrixClientGameTest",
-      "com.slabbed.test.SlabbedLabBeta4AuthoredCompoundAnchorDepthClientGameTest"
+      "com.slabbed.test.NeighborUpdateInvarianceTest",
+      "com.slabbed.test.LandingRuleLawTest",
+      "com.slabbed.test.PlacementCaptureBoundaryGameTest",
+      "com.slabbed.test.SameCellDoubleUpgradeKeepsLegacySeatTest",
+      "com.slabbed.test.PlacementDyOverlayTest",
+      "com.slabbed.anchor.FrozenFlatAttachmentCapacityTest",
+      "com.slabbed.anchor.PlacementDyAttachmentCapacityTest",
+      "com.slabbed.test.PlacementLandingRegressionTest",
+      "com.slabbed.test.HangingLoadDeferralTest",
+      "com.slabbed.test.RailSlopeProfileTest",
+      "com.slabbed.test.FenceCeilingConnectionTest",
+      "com.slabbed.test.RailVisualSignalTest",
+      "com.slabbed.test.RedstoneWireVisualStepTest",
+      "com.slabbed.test.Issue78LightShapeLookupProbe",
+      "com.slabbed.test.ParticleDisplayLazyTest"
     ]
   },
   "depends": {
