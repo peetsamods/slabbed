@@ -134,6 +134,7 @@ anything. The split above puts the fine granularity only where a leak has actual
 | `com/slabbed/mixin/PaintingRememberedSeatMixin` | Painting remembered seat persisted in save data. |
 | `com/slabbed/mixin/ScaffoldingLoweredStandMixin` | Scaffolding standing layer gated at the lowered drawn top. |
 | `com/slabbed/mixin/ServerBlockBreakingReachMixin` | Drawn-owner block-breaking reach validation. |
+| `com/slabbed/mixin/PrecipitationSnowHeightMixin` | Fresh snow sits at the recorded height of its support. |
 | `com/slabbed/mixin/ServerInteractBlockHitToleranceMixin` | Server-side hit tolerance for offset targeting. |
 | `com/slabbed/mixin/SlabSupportBlockMixin` | Slab support surface. |
 | `com/slabbed/mixin/SlabSupportStateMixin` | Slab support state. |
