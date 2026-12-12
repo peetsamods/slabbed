@@ -17,11 +17,12 @@ public final class FancyWorldAnimationsMixinConfigPlugin implements IMixinConfig
     public void onLoad(String mixinPackage) {
         var loader = FabricLoader.getInstance();
         var fwa = loader.getModContainer("fwa");
-        sectionCulling = fwa.map(mod -> mod.getMetadata().getVersion().getFriendlyString().equals("1.3.7")).orElse(false);
-        supported = fwa.map(mod -> Set.of("1.3.4", "1.3.7").contains(mod.getMetadata().getVersion().getFriendlyString()))
-                .orElse(false)
-                && loader.getModContainer("minecraft").map(mod ->
-                    mod.getMetadata().getVersion().getFriendlyString().equals("26.2")).orElse(false);
+        String animationVersion = fwa.map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("");
+        String gameVersion = loader.getModContainer("minecraft")
+                .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("");
+        sectionCulling = (gameVersion.equals("26.2") && animationVersion.equals("1.3.7"))
+                || (gameVersion.equals("26.3") && animationVersion.equals("1.3.12"));
+        supported = sectionCulling || (gameVersion.equals("26.2") && animationVersion.equals("1.3.4"));
         if (fwa.isPresent() && !supported) {
             LoggerFactory.getLogger("Slabbed").warn("Fancy World Animations placement adapter is disabled "
                     + "for this unverified version. Its animations may not follow placed geometry.");
