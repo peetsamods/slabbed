@@ -1,3 +1,17 @@
+## [0.7.4-alpha+26.2-26.3]
+
+See LAW.md.
+
+For Fabric on Minecraft 26.2 and 26.3. Requires Fabric API and Java 25.
+
+### FIXED
+
+- Fixed a startup crash with Modern Minecarts on Minecraft 26.2. Carts still follow lowered rails. Tested with Modern Minecarts 1.3.1. [#168](https://github.com/peetsamods/slabbed/issues/168)
+- Fixed trapdoors dropping half a block as they open and close under top slabs with Fancy World Animations 1.3.12 on Minecraft 26.3. Lowered fence gates also stay aligned. [#169](https://github.com/peetsamods/slabbed/issues/169)
+- Fresh snow now rests on lowered top slabs, double slabs and full blocks. With Terrain Slabs, snow skips a lowered bottom slab where it would otherwise float. Existing snow is unchanged. [#172](https://github.com/peetsamods/slabbed/issues/172)
+
+Thanks for the reports and for sharing your setups!
+
 ## [0.7.3-alpha+26.2-26.3]
 
 See LAW.md.
