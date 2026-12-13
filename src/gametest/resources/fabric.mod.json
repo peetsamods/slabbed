@@ -130,6 +130,7 @@
       "com.slabbed.config.SlabbedConfigFileTest",
       "com.slabbed.test.PotSeatOptionTest",
       "com.slabbed.test.SlabStackingOptionTest",
+      "com.slabbed.test.MixedSlabTest",
       "com.slabbed.test.ManualDyAdjustLawTest",
       "com.slabbed.test.ChiseledBookShelfHitTest",
       "com.slabbed.test.LoweredCarpetVibrationTest"
@@ -153,6 +154,7 @@
       "com.slabbed.test.FenceCeilingRenderClientGameTest",
       "com.slabbed.test.LeashKnotSeatClientGameTest",
       "com.slabbed.test.SlabbedSettingsScreenClientGameTest",
+      "com.slabbed.test.MixedSlabModelClientGameTest",
       "com.slabbed.test.PistonMovingRenderDyOwnerClientGameTest",
       "com.slabbed.test.ChiseledBookShelfHitClientGameTest",
       "com.slabbed.test.ReplacementModelOffsetClientGameTest",

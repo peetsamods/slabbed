@@ -23,6 +23,7 @@ public class Slabbed implements ModInitializer {
         // governs a placement mint that runs on the logical server, so it must be loaded in every
         // environment, not only a development one.
         com.slabbed.config.SlabbedConfig.init();
+        com.slabbed.mixed.MixedSlabs.register();
         com.slabbed.anchor.SlabAnchorAttachment.register();
         net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.serverboundPlay().register(
                 com.slabbed.network.PlacementDyPredictionEnvelopePayload.TYPE,

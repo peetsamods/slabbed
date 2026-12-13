@@ -44,6 +44,10 @@ public final class OffsetBlockStateModel implements BlockStateModel {
         this.fabricWrapped = wrapped;
     }
 
+    BlockStateModel unshiftedModel() {
+        return wrapped;
+    }
+
     @Override
     public void collectParts(RandomSource random, List<BlockStateModelPart> parts) {
         wrapped.collectParts(random, parts);

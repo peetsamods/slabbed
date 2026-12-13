@@ -460,6 +460,8 @@ sourceSets {
             include("com/slabbed/config/SlabbedConfigFileTest.java")
             include("com/slabbed/test/PotSeatOptionTest.java")
             include("com/slabbed/test/SlabStackingOptionTest.java")
+            include("com/slabbed/test/MixedSlabTest.java")
+            include("com/slabbed/test/MixedSlabModelClientGameTest.java")
             include("com/slabbed/test/ManualDyAdjustLawTest.java")
             include("com/slabbed/test/DeepCompoundTowerLawTest.java")
             include("com/slabbed/test/LandingRuleLawTest.java")
