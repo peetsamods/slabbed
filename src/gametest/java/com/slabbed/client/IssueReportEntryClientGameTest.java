@@ -85,7 +85,8 @@ public final class IssueReportEntryClientGameTest implements FabricClientGameTes
                     Slabbed.LOGGER.info("REPORT_ENTRY_BASELINE title_button_present=true actual_scale={}", row.get("actual_scale"));
                     return;
                 }
-                require(((Number) row.get("title_report_buttons")).intValue() == 0,
+                require(((Number) row.get("title_report_buttons")).intValue() == 0
+                                && context.computeOnClient(client -> settings(client.gui.screen()).isEmpty()),
                         "The title screen must contain no Slabbed report entry");
                 if (size[2] == 4) require(((Number) row.get("actual_scale")).doubleValue() == 4,
                         "The large-window case must really use GUI scale four");
@@ -141,7 +142,7 @@ public final class IssueReportEntryClientGameTest implements FabricClientGameTes
                     click(context, options, prefix + "-options");
                     context.waitForScreen(OptionsScreen.class);
                     parent = context.computeOnClient(client -> client.gui.screen());
-                    entry = context.computeOnClient(client -> reports(parent).stream().findFirst()
+                    entry = context.computeOnClient(client -> settings(parent).stream().findFirst()
                             .orElseThrow(() -> new AssertionError("Fallback report access disappeared")));
                 }
                 final Button target = entry;
@@ -158,7 +159,9 @@ public final class IssueReportEntryClientGameTest implements FabricClientGameTes
                 });
                 context.takeScreenshot(prefix + "-entry");
                 click(context, target, prefix + "-open-report");
-                context.waitForScreen(IssueReportScreen.class);
+                context.waitForScreen(SlabbedSettingsScreen.class);
+                context.takeScreenshot(prefix + "-building");
+                openReporter(context, prefix);
                 context.takeScreenshot(prefix + "-report");
                 if (index == 0) {
                     Screen draft = context.computeOnClient(client -> client.gui.screen());
@@ -175,11 +178,13 @@ public final class IssueReportEntryClientGameTest implements FabricClientGameTes
                     require(context.computeOnClient(client -> !preference(client.gui.screen()).selected()),
                             "Reporter remains accessible while pause entry is hidden");
                 }
+                key(context, InputConstants.KEY_ESCAPE, prefix + "-back-to-settings");
+                context.waitForScreen(SlabbedSettingsScreen.class);
                 key(context, InputConstants.KEY_ESCAPE, prefix + "-back");
                 context.waitFor(client -> client.gui.screen() == parent, 200);
                 Button keyboardTarget = context.computeOnClient(client -> modMenu
                         ? (Button) field(parent, "configureButton")
-                        : reports(parent).stream().findFirst().orElseThrow());
+                        : settings(parent).stream().findFirst().orElseThrow());
 
                 boolean focused = false;
                 for (int step = 0; step < 32; step++) {
@@ -190,8 +195,8 @@ public final class IssueReportEntryClientGameTest implements FabricClientGameTes
                 }
                 require(focused, "Report entry must be reachable by keyboard");
                 key(context, InputConstants.KEY_RETURN, prefix + "-keyboard-open");
-                context.waitForScreen(IssueReportScreen.class);
-                context.takeScreenshot(prefix + "-reopened-report");
+                context.waitForScreen(SlabbedSettingsScreen.class);
+                context.takeScreenshot(prefix + "-reopened-settings");
                 key(context, InputConstants.KEY_ESCAPE, prefix + "-keyboard-back");
                 context.waitFor(client -> client.gui.screen() == parent, 200);
                 row.put("mouse_open_back", true);
@@ -258,6 +263,25 @@ public final class IssueReportEntryClientGameTest implements FabricClientGameTes
 
     private static List<Button> buttons(Screen screen) {
         return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList();
+    }
+
+    private static List<Button> settings(Screen screen) {
+        return buttons(screen).stream().filter(button -> button.getMessage().getString().equals(
+                Component.translatable("slabbed.settings.title").getString()) || button.getMessage().getString()
+                .equals(Component.translatable("mod.slabbed.name").getString())).toList();
+    }
+
+    private static void openReporter(ClientGameTestContext context, String prefix) {
+        for (String key : new String[]{"help", "report"}) {
+            Button button = context.computeOnClient(client ->
+                    IssueReportScreenClientGameTest.all(client.gui.screen()).stream()
+                            .filter(Button.class::isInstance).map(Button.class::cast)
+                            .filter(b -> b.getMessage().getString().equals(
+                                    Component.translatable("slabbed.settings." + key).getString()))
+                            .findFirst().orElseThrow());
+            click(context, button, prefix + "-" + key);
+        }
+        context.waitForScreen(IssueReportScreen.class);
     }
 
     private static List<Button> reports(Screen screen) {

@@ -92,7 +92,7 @@ public final class BetaNoticeClient {
                         .withStyle(ChatFormatting.GRAY, ChatFormatting.UNDERLINE)
                         .withStyle(style -> style.withClickEvent(
                                 new ClickEvent.RunCommand("/slabbed_dismiss_beta_notice"))))
-                .append(Component.literal(" Open chat to use these links, or find the reporter in Mod Menu (Options without Mod Menu).")
+                .append(Component.literal(" Open chat to use these links, or open Help in Slabbed Settings to report an issue.")
                         .withStyle(ChatFormatting.GRAY));
     }
 

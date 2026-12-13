@@ -65,6 +65,13 @@ public final class ManualDyKeybind {
         ClientTickEvents.END_CLIENT_TICK.register(ManualDyKeybind::tick);
     }
 
+    static net.minecraft.network.chat.Component binding(boolean up) {
+        KeyMapping mapping = up ? raise : lower;
+        return mapping == null || mapping.isUnbound()
+                ? net.minecraft.network.chat.Component.translatable("slabbed.settings.unbound")
+                : mapping.getTranslatedKeyMessage();
+    }
+
     private static void tick(Minecraft client) {
         if (lower == null || raise == null) {
             return;

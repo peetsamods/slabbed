@@ -7,6 +7,6 @@ import com.terraformersmc.modmenu.api.ModMenuApi;
 public final class SlabbedModMenu implements ModMenuApi {
     @Override
     public ConfigScreenFactory<?> getModConfigScreenFactory() {
-        return IssueReportClient::createScreen;
+        return SlabbedSettingsScreen::new;
     }
 }

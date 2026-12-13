@@ -58,8 +58,28 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                 if (!SlabbedConfig.get().automaticSlabStacking()) {
                     throw new AssertionError("cycling stacking must not save before Done");
                 }
+                if (!button(client, "slabbed.settings.stacking").getMessage().getString()
+                        .contains(net.minecraft.network.chat.CommonComponents.OPTION_OFF.getString())) {
+                    throw new AssertionError("The pending stacking value must update immediately");
+                }
             });
 
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("slabbed-gap");
+            ctx.runOnClient(client -> press(button(client, "slabbed.settings.controls")));
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("slabbed-controls");
+            ctx.runOnClient(client -> press(button(client, "slabbed.settings.raise")));
+            ctx.waitForScreen(net.minecraft.client.gui.screens.options.controls.KeyBindsScreen.class);
+            ctx.runOnClient(client -> client.gui.screen().onClose());
+            ctx.waitForScreen(SlabbedSettingsScreen.class);
+            ctx.runOnClient(client -> {
+                press(button(client, "slabbed.settings.building"));
+                if (!button(client, "slabbed.settings.pot_seat").getMessage().getString()
+                        .contains(Component.translatable("slabbed.settings.gap").getString())) {
+                    throw new AssertionError("Changing tabs must preserve the pending pot height");
+                }
+            });
             // Closing any other way discards the pending value.
             ctx.runOnClient(client -> requireScreen(client).onClose());
             ctx.waitFor(client -> !(client.gui.screen() instanceof SlabbedSettingsScreen), 400);

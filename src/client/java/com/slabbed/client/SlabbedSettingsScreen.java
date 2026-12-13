@@ -8,9 +8,13 @@ import net.minecraft.client.gui.components.ScrollableLayout;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.ConfirmLinkScreen;
+import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
+import java.net.URI;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Blocks;
 
 import java.util.function.Supplier;
 
@@ -26,6 +30,9 @@ public final class SlabbedSettingsScreen extends Screen {
     private int left, top, right, bottom, bodyX, bodyWidth, bodyTop;
     private boolean compact;
     private LinearLayout rows;
+    private enum Page { BUILDING, CONTROLS, ADVANCED, HELP }
+    private Page page = Page.BUILDING;
+    private boolean preferenceFailed;
     private enum Illustration { STACK, POT, MIX, WATER, BLOCK, KEYS, BOOK, REPORT }
     private enum Style { TAB, ACTION, PRIMARY, QUIET }
 
@@ -68,13 +75,91 @@ public final class SlabbedSettingsScreen extends Screen {
     }
 
     private void navigation() {
-        addRenderableWidget(new Action(left + 9, top + 43, compact ? 74 : 96, label("building"),
-                Style.TAB, true, b -> {}));
+        int step = compact ? (right - left - 16) / 4 : 0;
+        for (Page target : Page.values()) {
+            int index = target.ordinal();
+            addRenderableWidget(new Action(left + 9 + step * index, top + 43 + (compact ? 0 : index * 25),
+                    compact ? step - 2 : 96, label(target.name().toLowerCase(java.util.Locale.ROOT)),
+                    Style.TAB, target == page, b -> {
+                        page = target;
+                        rebuildWidgets();
+                        setFocused(children().get(index));
+                    }));
+        }
     }
 
     private void buildRows() {
-        option("stacking", Illustration.STACK, draft::automaticSlabStacking,
+        switch (page) {
+            case BUILDING -> building();
+            case ADVANCED -> {
+                note("rules");
+                stacking();
+                note("future");
+            }
+            case CONTROLS -> controls();
+            case HELP -> help();
+        }
+    }
+
+    private void action(Component title, Button.OnPress press) {
+        rows.addChild(new Action(0, 0, bodyWidth, title, Style.ACTION, false, press));
+    }
+
+    private void controls() {
+        note("controls_hint");
+        for (boolean up : new boolean[] {true, false}) {
+            action(label(up ? "raise" : "lower").copy().append("   ·   ").append(ManualDyKeybind.binding(up)),
+                    b -> minecraft.gui.setScreen(new KeyBindsScreen(this, minecraft.options)));
+        }
+        tip("mix_help", "normal", Illustration.MIX);
+        option("pause", Illustration.REPORT, IssueReportPreferences::showPauseButton, () -> {
+            preferenceFailed = !IssueReportPreferences.setShowPauseButton(!IssueReportPreferences.showPauseButton());
+            rebuildWidgets();
+        });
+        if (preferenceFailed) rows.addChild(new net.minecraft.client.gui.components.MultiLineTextWidget(
+                Component.translatable("slabbed.report.preference_save_failed"), font).setMaxWidth(bodyWidth));
+    }
+
+    private void help() {
+        action(label("report"), b -> minecraft.gui.setScreen(IssueReportClient.createScreen(this)));
+        tip("ordinary", "ordinary.text", Illustration.STACK);
+        tip("mix_help", "normal", Illustration.MIX);
+        tip("height", "height.text", Illustration.KEYS);
+        tip("pour", "pour.text", Illustration.WATER);
+        tip("multi", "multi.text", Illustration.BOOK);
+        action(label("online"), ConfirmLinkScreen.confirmLink(this,
+                URI.create("https://latitude-slabbed-field-guide.joolcode.chatgpt.site/slabbed/how-it-works")));
+    }
+
+    private void tip(String title, String text, Illustration illustration) {
+        var group = LinearLayout.horizontal().spacing(7);
+        group.addChild(new net.minecraft.client.gui.components.AbstractWidget(0, 0, 36, 40, label(title)) {
+            @Override
+            protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
+                illustrate(g, illustration, getX() + 18, getY() + 20, true);
+            }
+
+            @Override
+            protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput output) {
+                output.add(net.minecraft.client.gui.narration.NarratedElementType.TITLE, label(title));
+                output.add(net.minecraft.client.gui.narration.NarratedElementType.HINT, label(text));
+            }
+        });
+        var copy = group.addChild(LinearLayout.vertical().spacing(3));
+        copy.addChild(new net.minecraft.client.gui.components.MultiLineTextWidget(
+                label(title).copy().withColor(GOLD), font).setMaxWidth(bodyWidth - 50));
+        copy.addChild(new net.minecraft.client.gui.components.MultiLineTextWidget(
+                label(text).copy().withColor(MUTED), font).setMaxWidth(bodyWidth - 50));
+        rows.addChild(group);
+    }
+
+    private void stacking() {
+        option("stacking", Illustration.STACK, () -> draft.automaticSlabStacking(),
                 () -> draft = draft.withAutomaticSlabStacking(!draft.automaticSlabStacking()));
+    }
+
+    private void building() {
+        stacking();
         option("pot_seat", Illustration.POT, () -> draft.potSeat() == SlabbedConfig.PotSeat.FLUSH,
                 () -> draft = SlabbedConfig.withPotSeat(draft.potSeat() == SlabbedConfig.PotSeat.FLUSH
                         ? SlabbedConfig.PotSeat.VANILLA_FLOAT : SlabbedConfig.PotSeat.FLUSH)
@@ -204,7 +289,7 @@ public final class SlabbedSettingsScreen extends Screen {
 
         private void refresh() {
             setMessage(label(key).copy().append("  ").append(value()).append(". ").append(detail()));
-            setTooltip(Tooltip.create(getMessage()));
+            if (font.width(label(key)) > getWidth() - 150) setTooltip(Tooltip.create(getMessage()));
         }
 
         @Override
@@ -229,24 +314,43 @@ public final class SlabbedSettingsScreen extends Screen {
         }
     }
 
-    // Title menus have textures before they have a world with bound item components.
-    private static final Identifier WOOD = Identifier.withDefaultNamespace("textures/block/oak_planks.png");
-    private static final Identifier POT = Identifier.withDefaultNamespace("textures/item/flower_pot.png");
+    private final SlabPreview preview = new SlabPreview();
 
-    private static void slab(GuiGraphicsExtractor g, Identifier texture, int x, int y) {
-        g.blit(texture, x - 10, y, x + 10, y + 8, 0, 1, 0.5f, 1);
-        g.fill(x - 10, y, x + 10, y + 1, 0x55ffffff);
-        g.fill(x - 10, y + 7, x + 10, y + 8, 0x55000000);
-        g.fill(x + 6, y + 1, x + 10, y + 7, 0x39000000);
+    private void illustrate(GuiGraphicsExtractor g, Illustration art, int x, int y, boolean on) {
+        String icon = switch (art) {
+            case BOOK -> "book";
+            case KEYS -> "feather";
+            case REPORT -> "writable_book";
+            default -> null;
+        };
+        if (icon != null) {
+            g.blit(Identifier.withDefaultNamespace("textures/item/" + icon + ".png"),
+                    x - 10, y - 10, x + 10, y + 10, 0, 1, 0, 1);
+            return;
+        }
+        if (art == Illustration.WATER) {
+            if (!on) water(g, x, y + 4);
+            preview.draw(g, Blocks.OAK_SLAB.defaultBlockState(), x, y + 2, 17);
+            if (on) water(g, x, y - 9);
+            return;
+        }
+        int floor = y + 10;
+        float size = art == Illustration.POT ? 21 : 17;
+        int rise = Math.round(size * 0.45f);
+        preview.draw(g, Blocks.STONE_SLAB.defaultBlockState(), x, floor, size);
+        switch (art) {
+            case POT -> preview.draw(g, Blocks.FLOWER_POT.defaultBlockState(), x, floor - rise - (on ? 0 : 8), 25);
+            case STACK -> preview.draw(g, Blocks.OAK_SLAB.defaultBlockState(), x, floor - rise * (on ? 1 : 2), size);
+            case MIX -> {
+                if (on) preview.draw(g, Blocks.PURPUR_SLAB.defaultBlockState(), x, floor - rise, size);
+            }
+            case BLOCK -> preview.draw(g, Blocks.OAK_PLANKS.defaultBlockState(), x, floor - rise * (on ? 1 : 2), size);
+            default -> { }
+        }
     }
 
-    private static void illustrate(GuiGraphicsExtractor g, Illustration art, int x, int y, boolean on) {
-        slab(g, STONE, x, y + 5);
-        int seat = y + 5 - (on ? 0 : 7);
-        if (art == Illustration.POT) {
-            g.blit(POT, x - 8, seat - 14, x + 8, seat + 2, 0, 1, 0, 1);
-        } else {
-            slab(g, WOOD, x, seat - 8);
-        }
+    private static void water(GuiGraphicsExtractor g, int x, int y) {
+        g.fill(x - 11, y, x + 11, y + 7, 0xdd347abe);
+        g.fill(x - 11, y, x + 11, y + 1, SKY);
     }
 }

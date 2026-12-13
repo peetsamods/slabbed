@@ -5,6 +5,7 @@ import com.slabbed.util.BuildStamp;
 import com.slabbed.util.SlabbedDebugCommandTree;
 import com.slabbed.util.SlabdyRowFormatter;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -47,6 +48,11 @@ public final class SlabbedDebugCommands {
 
     public static void register() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            dispatcher.register(ClientCommands.literal("slabbed").then(ClientCommands.literal("settings")
+                    .executes(context -> {
+                        session(context).openSettings();
+                        return 1;
+                    })));
             dispatcher.register(SlabbedDebugCommandTree.slabdy(SlabbedDebugCommands::session));
             dispatcher.register(SlabbedDebugCommandTree.slabdev(SlabbedDebugCommands::session));
         });

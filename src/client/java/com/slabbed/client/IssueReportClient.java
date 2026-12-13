@@ -48,9 +48,12 @@ public final class IssueReportClient {
                     && !FabricLoader.getInstance().isModLoaded("modmenu");
             if (!optionsMenu && (!(screen instanceof PauseScreen pause) || !pause.showsPauseMenu()
                     || !IssueReportPreferences.showPauseButton())) return;
-            Button button = Button.builder(Component.translatable("slabbed.report.entry"),
-                    ignored -> open(client, screen)).bounds(0, 0, 176, 20).build();
-            button.setTooltip(Tooltip.create(Component.translatable("slabbed.report.entry")));
+            Component entry = Component.translatable(optionsMenu ? "slabbed.settings.title" : "slabbed.report.entry");
+            Button button = Button.builder(entry, ignored -> {
+                if (optionsMenu) client.gui.setScreen(new SlabbedSettingsScreen(screen));
+                else open(client, screen);
+            }).bounds(0, 0, 176, 20).build();
+            button.setTooltip(Tooltip.create(entry));
             var positioner = new MenuEntryPositioner(screen, button, optionsMenu);
             positioner.update();
             Screens.getWidgets(screen).add(button);
@@ -109,11 +112,11 @@ public final class IssueReportClient {
             previous = java.util.List.copyOf(geometry);
             var occupied = geometry.subList(1, geometry.size());
             var place = IssueReportPlacement.findNear(screen.width, screen.height, 176, preferredY, occupied);
-            button.setMessage(Component.translatable("slabbed.report.entry"));
+            button.setMessage(Component.translatable(optionsMenu ? "slabbed.settings.title" : "slabbed.report.entry"));
             if (place.isEmpty()) {
                 // A crowded modded menu may have room for the compact label and full tooltip.
                 place = IssueReportPlacement.findNear(screen.width, screen.height, 100, preferredY, occupied);
-                button.setMessage(Component.translatable("slabbed.report.compact_entry"));
+                button.setMessage(Component.translatable(optionsMenu ? "mod.slabbed.name" : "slabbed.report.compact_entry"));
             }
             button.visible = place.isPresent();
             place.ifPresent(box -> {
