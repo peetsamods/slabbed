@@ -154,9 +154,6 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                 }
             });
             verifyReopen(ctx);
-else {
-                Slabbed.LOGGER.info("Dedicated server joins require EULA acceptance in this test run directory");
-            }
             Slabbed.LOGGER.info(CLIENT_GAMETEST_PASS);
         } finally {
             SlabbedConfig.setActiveForTesting(restore);
