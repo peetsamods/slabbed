@@ -1,19 +1,29 @@
 package com.slabbed.client;
 
+import com.slabbed.anchor.SlabPlacementDyAttachment;
+import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.PlacementRulesPayload;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.block.Block;
+import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.Element;
 import net.minecraft.client.gui.ParentElement;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.screen.multiplayer.ConnectScreen;
 import net.minecraft.client.gui.screen.option.KeybindsScreen;
 import net.minecraft.client.gui.screen.option.OptionsScreen;
 import net.minecraft.client.gui.widget.ButtonWidget;
@@ -22,9 +32,30 @@ import net.minecraft.client.gui.widget.CyclingButtonWidget;
 import net.minecraft.client.gui.widget.EditBoxWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.input.KeyInput;
+import net.minecraft.client.network.ServerAddress;
+import net.minecraft.client.network.ServerInfo;
 import net.minecraft.client.util.ScreenshotRecorder;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.ItemUsageContext;
+import net.minecraft.item.Items;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.resource.DataConfiguration;
+import net.minecraft.screen.ScreenTexts;
+import net.minecraft.server.integrated.IntegratedServer;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
-import com.slabbed.config.SlabbedConfig;
+import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.GameMode;
+import net.minecraft.world.rule.GameRules;
+import net.minecraft.world.gen.GeneratorOptions;
+import net.minecraft.world.gen.WorldPresets;
+import net.minecraft.world.level.LevelInfo;
 import org.lwjgl.glfw.GLFW;
 
 /** Drives real screens in a disposable client, with browser and clipboard effects recorded locally. */
@@ -42,12 +73,19 @@ public final class SettingsClientProbe implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         if (!Boolean.getBoolean("slabbed.settingsClientProbe")) return;
+        String role = System.getProperty("slabbed.settingsLoopbackRole");
+        var loopback = role == null ? null : new Loopback(role);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (phase == 99) return;
             try {
-                if (++ticks > 1000) throw new AssertionError("Settings probe timed out");
+                if (++ticks > (loopback == null ? 1000 : 2000)) throw new AssertionError("Settings probe timed out");
                 if (!client.isFinishedLoading() || client.getOverlay() != null || --settle > 0) return;
-                tick(client);
+                if (loopback == null) tick(client);
+                else if (loopback.tick(client)) {
+                    System.out.println("[SETTINGS_CLIENT] GREEN " + role + " multiplayer settings and command entry");
+                    phase = 99;
+                    client.scheduleStop();
+                }
                 settle = 4;
             } catch (Throwable failure) {
                 failure.printStackTrace();
@@ -56,6 +94,163 @@ public final class SettingsClientProbe implements ClientModInitializer {
                 client.scheduleStop();
             }
         });
+    }
+
+    private static final class Loopback {
+        private static final String HOST = "SlabbedProofHost";
+        private static final String GUEST = "SlabbedProofPeer";
+        private static final SlabbedConfig INITIAL = SlabbedConfig.defaults().withAutomaticSlabStacking(false)
+                .withSelection(true, Set.of(Identifier.ofVanilla("oak_slab"), Identifier.of("absent:slab")));
+        private static final SlabbedConfig UPDATED = SlabbedConfig.defaults().withMixing(false).withPourAbove(false);
+        private final String role;
+        private final Path proof;
+        private SlabbedConfig local;
+        private volatile Throwable failure;
+        private int phase;
+
+        private Loopback(String role) {
+            this.role = role;
+            this.proof = Path.of(System.getProperty("slabbed.settingsLoopbackProof"));
+        }
+
+        private boolean tick(MinecraftClient client) throws Exception {
+            if (failure != null) throw new AssertionError("The test host failed", failure);
+            if (phase == 0) {
+                require(client.runDirectory.toPath().getFileName().toString().equals("settings-loopback-" + role)
+                        && client.world == null
+                        && !Files.exists(client.runDirectory.toPath().resolve("saves/slabbed-loopback-proof"))
+                        && client.getSession().getUsername().equals(role.equals("host") ? HOST : GUEST),
+                        "Loopback needs an unused test directory and its test profile");
+                client.options.pauseOnLostFocus = false;
+                local = SlabbedConfig.get();
+                if (role.equals("host")) {
+                    client.createIntegratedServerLoader().createAndStart("slabbed-loopback-proof",
+                            new LevelInfo("Slabbed Loopback Proof", GameMode.CREATIVE, false, Difficulty.PEACEFUL,
+                                    true, new GameRules(DataConfiguration.SAFE_MODE.enabledFeatures()),
+                                    DataConfiguration.SAFE_MODE),
+                            new GeneratorOptions(0L, false, false),
+                            registries -> registries.getOrThrow(RegistryKeys.WORLD_PRESET).getOrThrow(WorldPresets.FLAT)
+                                    .value().createDimensionsRegistryHolder(), null);
+                }
+                phase = 1;
+            }
+            return role.equals("host") ? host(client) : guest(client);
+        }
+
+        private boolean host(MinecraftClient client) throws Exception {
+            var server = client.getServer();
+            if (client.player == null || server == null) return false;
+            if (phase == 1) {
+                int port = port();
+                server.execute(() -> {
+                    try {
+                        SlabbedConfig.setActiveForTesting(INITIAL);
+                        // Only the disposable world can accept the generated local test profile.
+                        server.setOnlineMode(false);
+                        server.getNetworkIo().bind(InetAddress.getByName("127.0.0.1"), port);
+                        marker("ready");
+                    } catch (Exception error) {
+                        failure = error;
+                    }
+                });
+                phase = 2;
+            } else if (phase == 2 && marked("guest-initial")) {
+                place(server, 0.0d, true);
+                phase = 3;
+            } else if (phase == 3 && marked("guest-updated")) {
+                place(server, -0.5d, false);
+                phase = 4;
+            } else if (phase == 4 && marked("guest-disconnected")) {
+                SlabbedConfig.setActiveForTesting(local);
+                return true;
+            }
+            return false;
+        }
+
+        private void place(IntegratedServer server, double expected, boolean update) {
+            server.execute(() -> {
+                try {
+                    var world = server.getOverworld();
+                    ServerPlayerEntity peer = server.getPlayerManager().getPlayer(GUEST);
+                    require(peer != null, "The guest must join over the socket");
+                    BlockPos support = peer.getBlockPos().up(update ? 4 : 7);
+                    world.setBlockState(support, Blocks.STONE_SLAB.getDefaultState(), Block.NOTIFY_ALL);
+                    var held = new ItemStack(Items.OAK_SLAB);
+                    peer.setStackInHand(Hand.MAIN_HAND, held);
+                    var hit = new BlockHitResult(Vec3d.ofCenter(support), Direction.UP, support, false);
+                    require(held.useOnBlock(new ItemUsageContext(peer, Hand.MAIN_HAND, hit)).isAccepted()
+                                    && SlabPlacementDyAttachment.storedDy(world, support.up()) == expected,
+                            "Server placement must follow the current stacking rule");
+                    if (update) {
+                        SlabbedConfig.setActiveForTesting(UPDATED);
+                        PlacementRulesPayload.send(peer);
+                    } else {
+                        marker("host-placed");
+                    }
+                } catch (IOException | AssertionError error) {
+                    failure = error;
+                }
+            });
+        }
+
+        private boolean guest(MinecraftClient client) throws Exception {
+            if (phase == 1 && marked("ready")) {
+                String address = "127.0.0.1:" + port();
+                ConnectScreen.connect(new TitleScreen(), client, ServerAddress.parse(address),
+                        new ServerInfo("Slabbed Loopback Proof", address, ServerInfo.ServerType.OTHER), false, null);
+                phase = 2;
+            } else if (phase == 2 && client.player != null && SlabbedConfig.receivedServerRules()) {
+                require(client.getServer() == null && local.equals(SlabbedConfig.get())
+                                && INITIAL.equals(SlabbedConfig.effective(client.world)),
+                        "The guest must receive the remote rules and keep its local settings");
+                client.getNetworkHandler().sendChatCommand("slabdy settings");
+                phase = 3;
+            } else if (phase == 3 && client.currentScreen instanceof SlabbedSettingsScreen) {
+                verifyStacking(client, ScreenTexts.OFF);
+                screenshot(client, "server-rules-locked");
+                marker("guest-initial");
+                phase = 4;
+            } else if (phase == 4 && UPDATED.equals(SlabbedConfig.effective(client.world))) {
+                verifyStacking(client, ScreenTexts.ON);
+                press(client.currentScreen, "slabbed.settings.controls");
+                require(find(client.currentScreen, ButtonWidget.class, "slabbed.settings.pause").active,
+                        "The local pause-menu preference must be editable");
+                press(client.currentScreen, "gui.done");
+                client.getNetworkHandler().sendChatCommand("slabbed settings");
+                phase = 5;
+            } else if (phase == 5 && client.currentScreen instanceof SlabbedSettingsScreen) {
+                verifyStacking(client, ScreenTexts.ON);
+                press(client.currentScreen, "gui.done");
+                marker("guest-updated");
+                phase = 6;
+            } else if (phase == 6 && marked("host-placed")) {
+                client.disconnect(Text.translatable("disconnect.genericReason"));
+                phase = 7;
+            } else if (phase == 7 && client.world == null && !SlabbedConfig.receivedServerRules()) {
+                require(local.equals(SlabbedConfig.get()), "The server must not overwrite local rules");
+                marker("guest-disconnected");
+                return true;
+            }
+            return false;
+        }
+
+        private void verifyStacking(MinecraftClient client, Text value) {
+            var option = find(client.currentScreen, ButtonWidget.class, "slabbed.settings.stacking");
+            require(!option.active && option.getMessage().getString().contains(value.getString()),
+                    "The menu must display the current locked stacking rule");
+        }
+
+        private int port() throws IOException {
+            return Integer.parseInt(Files.readString(proof.resolve("port")).strip());
+        }
+
+        private boolean marked(String name) {
+            return Files.isRegularFile(proof.resolve(name));
+        }
+
+        private void marker(String name) throws IOException {
+            Files.createFile(proof.resolve(name));
+        }
     }
 
     private void tick(MinecraftClient client) throws Exception {
