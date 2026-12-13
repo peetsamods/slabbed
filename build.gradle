@@ -425,7 +425,14 @@ tasks.register("verifyPlacementStoreWriters") {
     }
 }
 
+tasks.register("testIssueReporting", Exec) {
+    group = "verification"
+    description = "Verify the local report draft, review and opt-in metadata."
+    commandLine "bash", rootProject.file("tools/test-issue-reporting.sh").absolutePath
+}
+
 tasks.named("check").configure {
+    dependsOn(tasks.named("testIssueReporting"))
     dependsOn(tasks.named("runGameTest"))
     dependsOn(tasks.named("verifyPlacementStoreWriters"))
 }
