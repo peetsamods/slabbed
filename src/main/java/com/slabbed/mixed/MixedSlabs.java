@@ -52,7 +52,7 @@ public final class MixedSlabs {
         PlayerEntity player = context.getPlayer();
         World world = context.getWorld();
         if (!(item.getBlock() instanceof SlabBlock) || player == null || player.isSpectator() || !player.isSneaking()
-                || !SlabAnchorAttachment.FROZEN_DY_ENABLED || !SlabbedConfig.effective(world).mixedSlabs()
+                || !SlabbedConfig.effective(world).mixedSlabs()
                 || FabricLoader.getInstance().isModLoaded("offgrid")) {
             return ActionResult.PASS;
         }

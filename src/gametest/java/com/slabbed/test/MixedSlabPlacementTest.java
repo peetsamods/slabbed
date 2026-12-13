@@ -29,7 +29,7 @@ public final class MixedSlabPlacementTest {
     public void mixedSlabsKeepBothMaterialsAndTheirPlacedHeight(TestContext test) {
         boolean frozen = SlabAnchorAttachment.FROZEN_DY_ENABLED;
         var rules = SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults());
-        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = false;
         try {
             var world = test.getWorld();
             var player = test.createMockPlayer(GameMode.SURVIVAL);
@@ -47,7 +47,8 @@ public final class MixedSlabPlacementTest {
             var state = world.getBlockState(pos);
             test.assertTrue(state.isOf(MixedSlabs.BLOCK) && stack.getCount() == 1,
                     "Two materials should fill the same cell and consume one item");
-            test.assertTrue(SlabSupport.getYOffset(world, pos, state) == -0.5d,
+            test.assertTrue(SlabAnchorAttachment.isModernPlacement(world, pos)
+                            && SlabSupport.getYOffset(world, pos, state) == -0.5d,
                     "The original slab's visible location must be retained");
             if (!(world.getBlockEntity(pos) instanceof MixedSlabEntity entity)) {
                 test.throwGameTestException("Mixed slab block entity is missing");
