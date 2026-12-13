@@ -10,7 +10,6 @@
     "SodiumBlockOriginAccessor",
     "BlockRenderInfoCullMixin",
     "SodiumLegacyRenderContextAccessor",
-    "SodiumBlockEmitterContextAccessor",
     "BetterBlockEntitiesLegacyMeshOffsetMixin",
     "SodiumLegacyBlockRenderContextCullMixin",
     "SodiumInsetTopLightingMixin",

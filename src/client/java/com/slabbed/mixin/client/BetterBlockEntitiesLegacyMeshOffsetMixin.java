@@ -15,8 +15,11 @@ import net.minecraft.util.math.random.Random;
 import net.minecraft.world.BlockRenderView;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
+import org.spongepowered.asm.mixin.Unique;
 
+import java.lang.reflect.Field;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Predicate;
 
 /**
@@ -31,6 +34,21 @@ import java.util.function.Predicate;
 @Pseudo
 @Mixin(targets = "betterblockentities.util.BlockRenderHelper", remap = false)
 public abstract class BetterBlockEntitiesLegacyMeshOffsetMixin {
+    // Sodium's enclosing context is typed to a class that is absent in other renderer layouts.
+    @Unique
+    private static final ClassValue<Optional<Field>> SLABBED_EMITTER_CONTEXT = new ClassValue<>() {
+        @Override
+        protected Optional<Field> computeValue(Class<?> emitterType) {
+            try {
+                Field field = emitterType.getDeclaredField("this$0");
+                return SodiumLegacyRenderContextAccessor.class.isAssignableFrom(field.getType())
+                        && field.trySetAccessible() ? Optional.of(field) : Optional.empty();
+            } catch (NoSuchFieldException | SecurityException absent) {
+                return Optional.empty();
+            }
+        }
+    };
+
     @WrapMethod(method = "emitQuads", remap = false)
     private static void slabbed$offsetParts(List<BlockModelPart> parts, QuadEmitter emitter,
                                             Predicate<Direction> cullTest, Operation<Void> original) {
@@ -46,10 +64,15 @@ public abstract class BetterBlockEntitiesLegacyMeshOffsetMixin {
     }
 
     private static QuadEmitter slabbed$offsetEmitter(QuadEmitter emitter) {
-        if (!(emitter instanceof SodiumBlockEmitterContextAccessor source)
-                || !(source.slabbed$getRenderContext() instanceof SodiumLegacyRenderContextAccessor context)) {
+        var field = SLABBED_EMITTER_CONTEXT.get(emitter.getClass());
+        if (field.isEmpty()) return emitter;
+        SodiumLegacyRenderContextAccessor context;
+        try {
+            context = (SodiumLegacyRenderContextAccessor) field.get().get(emitter);
+        } catch (IllegalAccessException unavailable) {
             return emitter;
         }
+        if (context == null) return emitter;
         BlockRenderView view = context.slabbed$getLevel();
         BlockPos pos = context.slabbed$getPos();
         BlockState state = context.slabbed$getState();
