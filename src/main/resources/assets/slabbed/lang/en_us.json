@@ -150,5 +150,21 @@
   "slabbed.settings.contact": "Help & Feedback",
   "slabbed.report.message_requested": "Browser opening requested. You still need to submit your message on GitHub. If the browser didn’t open, copy the link or message.",
   "slabbed.report.message_failed": "Couldn’t open GitHub. Copy your message or the link and open github.com/peetsamods/slabbed/issues/new.",
-  "slabbed.report.message_blank_requested": "The blank link contains no message. Paste your copied text into GitHub to finish."
+  "slabbed.report.message_blank_requested": "The blank link contains no message. Paste your copied text into GitHub to finish.",
+  "slabbed.settings.about": "About",
+  "slabbed.settings.about.by": "Made by Peetsa (she/her) ♥",
+  "slabbed.settings.about.title": "A note from the creator",
+  "slabbed.settings.about.origin": "I started Slabbed because I wanted to put things on slabs without watching them float in midair.",
+  "slabbed.settings.about.life": "I work in healthcare, and helping people has always come naturally to me. I’m also an artist and a creative at heart, with a lifelong love of technology.",
+  "slabbed.settings.about.hobby": "Making Minecraft mods brings all of that together in one hobby. I get to dream up ideas, learn how things work, and share what I make. I love knowing that somewhere, someone is having a little more fun because of something I created.",
+  "slabbed.settings.about.ai": "How I use AI",
+  "slabbed.settings.about.disclosure": "I’m not a programmer by background. I rely heavily on generative AI to help me write code, troubleshoot problems, and bring my ideas to life. I understand the concerns people have about this technology, and I want to be open about how I use it.",
+  "slabbed.settings.about.care": "I’ve poured hundreds of hours into making, testing, and maintaining Slabbed. I created it in good faith to make Minecraft a little more enjoyable. I take responsibility for what I release and for fixing things when they go wrong.",
+  "slabbed.settings.about.contribute": "Want to contribute?",
+  "slabbed.settings.about.developers": "If you’re a developer, I welcome code reviews and pull requests. I’d love your help improving performance, simplifying the code, and keeping Slabbed compatible with other mods. I’m always looking for ways to maintain the project more efficiently.",
+  "slabbed.settings.about.players": "You can help just by telling me what you built, what got in the way, or what you’d love to try next. Your bug reports, suggestions, and feedback help me decide what to work on.",
+  "slabbed.settings.about.thanks": "Thank you for giving Slabbed a try and helping me make it better.\n\nWith appreciation,\nPeetsa  ♥",
+  "slabbed.settings.about.github": "Contribute on GitHub",
+  "slabbed.settings.about.modrinth": "Modrinth",
+  "slabbed.settings.about.curseforge": "CurseForge"
 }

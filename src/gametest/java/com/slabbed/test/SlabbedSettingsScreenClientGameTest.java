@@ -66,6 +66,7 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
 
             ctx.waitTicks(3);
             ctx.takeScreenshot("slabbed-gap");
+            verifyAbout(ctx);
             ctx.runOnClient(client -> press(button(client, "slabbed.settings.controls")));
             ctx.waitTicks(3);
             ctx.takeScreenshot("slabbed-controls");
@@ -159,6 +160,87 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
         } finally {
             SlabbedConfig.setActiveForTesting(restore);
         }
+    }
+
+    private static void verifyAbout(ClientGameTestContext ctx) {
+        int scale = ctx.computeOnClient(client -> client.options.guiScale().get());
+        ctx.getInput().resizeWindow(1024, 720);
+        ctx.runOnClient(client -> {
+            client.options.guiScale().set(2);
+            client.resizeGui();
+            press(button(client, "slabbed.settings.about"));
+            String narration = requireScreen(client).getNarrationMessage().getString();
+            for (String key : java.util.List.of("about.life", "about.disclosure", "about.developers", "about.thanks")) {
+                if (!narration.contains(Component.translatable("slabbed.settings." + key).getString())) {
+                    throw new AssertionError("Missing creator note in narration");
+                }
+            }
+        });
+        ctx.waitTicks(4);
+        ctx.takeScreenshot("about-opening");
+        ctx.getInput().pressKey(InputConstants.KEY_END);
+        ctx.waitTicks(3);
+        ctx.takeScreenshot("about-contribute");
+        ctx.runOnClient(client -> {
+            if (button(client, "slabbed.settings.about.curseforge").getBottom()
+                    > button(client, "gui.done").getY()) throw new AssertionError("About links are hidden");
+        });
+        for (String key : java.util.List.of("about.github", "guide", "about.modrinth", "about.curseforge")) {
+            ctx.runOnClient(client -> press(button(client, "slabbed.settings." + key)));
+            ctx.waitForScreen(net.minecraft.client.gui.screens.ConfirmLinkScreen.class);
+            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+            ctx.waitForScreen(SlabbedSettingsScreen.class);
+            ctx.waitTicks(2);
+            ctx.runOnClient(client -> {
+                if (button(client, "slabbed.settings.about.curseforge").getBottom()
+                        > button(client, "gui.done").getY()) throw new AssertionError("Lost reading position");
+            });
+        }
+        ctx.runOnClient(client -> press(button(client, "slabbed.settings.feedback")));
+        ctx.waitFor(client -> client.gui.screen() != null && client.gui.screen().getTitle().getString()
+                .equals(Component.translatable("slabbed.settings.feedback").getString()), 100);
+        ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        ctx.waitForScreen(SlabbedSettingsScreen.class);
+        ctx.getInput().resizeWindow(1280, 960);
+        ctx.runOnClient(client -> {
+            client.options.guiScale().set(4);
+            client.resizeGui();
+            if (client.getWindow().getGuiScale() != 4) throw new AssertionError("Expected GUI scale four");
+        });
+        ctx.getInput().pressKey(InputConstants.KEY_HOME);
+        ctx.waitTicks(3);
+        ctx.takeScreenshot("about-large");
+        int startY = ctx.computeOnClient(client -> button(client, "slabbed.settings.about.github").getY());
+        if (startY < ctx.computeOnClient(client -> button(client, "gui.done").getY())) {
+            throw new AssertionError("Home did not return to the opening");
+        }
+        ctx.getInput().pressKey(InputConstants.KEY_PAGEDOWN);
+        ctx.waitTicks(3);
+        ctx.takeScreenshot("about-disclosure");
+        if (ctx.computeOnClient(client -> button(client, "slabbed.settings.about.github").getY()) >= startY) {
+            throw new AssertionError("Page Down did not advance the note");
+        }
+        ctx.getInput().pressKey(InputConstants.KEY_PAGEUP);
+        ctx.waitTicks(2);
+        if (ctx.computeOnClient(client -> button(client, "slabbed.settings.about.github").getY()) != startY) {
+            throw new AssertionError("Page Up did not return to the opening");
+        }
+        ctx.getInput().pressKey(InputConstants.KEY_END);
+        ctx.waitTicks(3);
+        ctx.takeScreenshot("about-large-links");
+        ctx.runOnClient(client -> {
+            for (String key : java.util.List.of("about.github", "feedback", "guide", "about.modrinth", "about.curseforge")) {
+                Button link = button(client, "slabbed.settings." + key);
+                if (link.getX() < 0 || link.getRight() > client.gui.screen().width
+                        || link.getBottom() > button(client, "gui.done").getY()
+                        || client.font.width(link.getMessage()) > link.getWidth() - 8) {
+                    throw new AssertionError("Link does not fit at scale four");
+                }
+            }
+            client.options.guiScale().set(scale);
+            client.resizeGui();
+        });
+        ctx.getInput().resizeWindow(854, 480);
     }
 
     private static void verifyChatEntry(ClientGameTestContext ctx, String command) {

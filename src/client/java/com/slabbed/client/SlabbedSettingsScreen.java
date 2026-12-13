@@ -3,6 +3,9 @@ package com.slabbed.client;
 import com.slabbed.config.SlabbedConfig;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.gui.components.AbstractScrollArea;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ScrollableLayout;
 import net.minecraft.client.gui.components.Tooltip;
@@ -33,6 +36,7 @@ public final class SlabbedSettingsScreen extends Screen {
     private static final int INK = 0xfff4f8ff, MUTED = 0xffbbcee1, SKY = 0xff94dafa, GOLD = 0xffffcf77;
     private static final Identifier LOGO = Identifier.fromNamespaceAndPath("slabbed", "icon.png");
     private static final Identifier STONE = Identifier.withDefaultNamespace("textures/block/stone.png");
+    private static final URI GUIDE = URI.create("https://latitude-slabbed-field-guide.joolcode.chatgpt.site/slabbed/how-it-works");
     private static final String VERSION = FabricLoader.getInstance().getModContainer("slabbed")
             .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("");
     private final Screen parent;
@@ -49,7 +53,9 @@ public final class SlabbedSettingsScreen extends Screen {
     private int left, top, right, bottom, bodyX, bodyWidth, bodyTop;
     private boolean compact;
     private LinearLayout rows;
-    private enum Page { BUILDING, CONTROLS, ADVANCED, HELP }
+    private enum Page { BUILDING, CONTROLS, ADVANCED, HELP, ABOUT }
+    private AbstractScrollArea aboutViewport;
+    private double readingPosition;
     private Page page = Page.BUILDING;
     private boolean preferenceFailed;
     private enum Illustration { STACK, POT, MIX, WATER, BLOCK, KEYS, BOOK, REPORT }
@@ -90,7 +96,7 @@ public final class SlabbedSettingsScreen extends Screen {
             return;
         }
         navigation();
-        rows = LinearLayout.vertical().spacing(5);
+        rows = LinearLayout.vertical().spacing(page == Page.ABOUT ? 8 : 5);
         buildRows();
         ScrollableLayout viewport = new ScrollableLayout(minecraft, rows, Math.max(24, bottom - 39 - bodyTop));
         viewport.setMinWidth(bodyWidth);
@@ -98,17 +104,25 @@ public final class SlabbedSettingsScreen extends Screen {
         viewport.arrangeElements();
         viewport.setX(bodyX);
         viewport.setY(bodyTop);
-        viewport.visitWidgets(this::addRenderableWidget);
+        aboutViewport = null;
+        viewport.visitWidgets(widget -> {
+            addRenderableWidget(widget);
+            if (page == Page.ABOUT && widget instanceof AbstractScrollArea scroll) {
+                aboutViewport = scroll;
+                scroll.setScrollAmount(readingPosition);
+            }
+        });
         footer();
     }
 
     private void navigation() {
-        int step = compact ? (right - left - 16) / 4 : 0;
+        int step = compact ? (right - left - 16) / Page.values().length : 0;
         for (Page target : Page.values()) {
             int index = target.ordinal();
             addRenderableWidget(new Action(left + 9 + step * index, top + 43 + (compact ? 0 : index * 25),
                     compact ? step - 2 : 96, label(target.name().toLowerCase(java.util.Locale.ROOT)),
                     Style.TAB, target == page, b -> {
+                        readingPosition = 0;
                         page = target;
                         rebuildWidgets();
                         setFocused(children().get(index));
@@ -134,6 +148,7 @@ public final class SlabbedSettingsScreen extends Screen {
             }
             case CONTROLS -> controls();
             case HELP -> help();
+            case ABOUT -> about();
         }
     }
 
@@ -169,14 +184,109 @@ public final class SlabbedSettingsScreen extends Screen {
         tip("height", "height.text", Illustration.KEYS);
         tip("pour", "pour.text", Illustration.WATER);
         tip("multi", "multi.text", Illustration.BOOK);
-        contactRow("online", "book", ConfirmLinkScreen.confirmLink(this,
-                URI.create("https://latitude-slabbed-field-guide.joolcode.chatgpt.site/slabbed/how-it-works")));
+        contactRow("online", "book", ConfirmLinkScreen.confirmLink(this, GUIDE));
+    }
+
+    private static final List<String> ABOUT_NOTE = List.of("about.title", "about.origin", "about.life", "about.hobby",
+            "about.ai", "about.disclosure", "about.care", "about.contribute", "about.developers", "about.players");
+
+    @Override
+    public Component getNarrationMessage() {
+        if (page != Page.ABOUT) return super.getNarrationMessage();
+        var text = label("about.by").copy();
+        for (String key : ABOUT_NOTE) text.append("\n").append(label(key));
+        return text.append("\n").append(label("about.thanks"));
+    }
+
+    private void about() {
+        for (String key : ABOUT_NOTE) {
+            int color = switch (key) {
+                case "about.title" -> GOLD;
+                case "about.ai", "about.contribute" -> SKY;
+                default -> INK;
+            };
+            paragraph(key, color);
+        }
+        signOff();
+
+        var actions = rows.addChild(LinearLayout.horizontal().spacing(4));
+        int split = (bodyWidth - 4) / 2;
+        actions.addChild(new Action(0, 0, split, label("about.github"), Style.PRIMARY, false,
+                ConfirmLinkScreen.confirmLink(this, URI.create("https://github.com/peetsamods/slabbed"))));
+        actions.addChild(new Action(0, 0, bodyWidth - 4 - split, label("feedback"), Style.ACTION, false,
+                b -> openContact(IssueReport.Kind.FEEDBACK)));
+        var links = rows.addChild(LinearLayout.horizontal().spacing(4));
+        int w = (bodyWidth - 8) / 3;
+        links.addChild(projectLink("guide", GUIDE, w));
+        links.addChild(projectLink("about.modrinth", URI.create("https://modrinth.com/mod/slabbed"), w));
+        links.addChild(projectLink("about.curseforge", URI.create("https://www.curseforge.com/minecraft/mc-mods/slabbed"),
+                bodyWidth - 8 - 2 * w));
+    }
+
+    private Action projectLink(String key, URI destination, int width) {
+        return new Action(0, 0, width, label(key), Style.ACTION, false, ConfirmLinkScreen.confirmLink(this, destination));
+    }
+
+    private void paragraph(String key, int color) {
+        rows.addChild(new net.minecraft.client.gui.components.MultiLineTextWidget(
+                label(key).copy().withColor(color), font).setMaxWidth(bodyWidth - 6));
+    }
+
+    private void signOff() {
+        var line = rows.addChild(LinearLayout.horizontal().spacing(6));
+        line.addChild(new net.minecraft.client.gui.components.MultiLineTextWidget(
+                label("about.thanks").copy().withColor(GOLD), font).setMaxWidth(bodyWidth - 92));
+        line.addChild(new net.minecraft.client.gui.components.AbstractWidget(0, 0, 80, 42, Component.empty()) {
+            @Override
+            protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
+                int x = getX() + 40, y = getY() + 23;
+                preview.draw(g, Blocks.OAK_SLAB.defaultBlockState(), x, y, 18);
+                preview.draw(g, Blocks.LANTERN.defaultBlockState(), x, y - 8, 22);
+                preview.draw(g, Blocks.STONE_SLAB.defaultBlockState(), x - 13, y + 6, 18);
+                preview.draw(g, Blocks.POTTED_POPPY.defaultBlockState(), x - 13, y - 2, 21);
+                preview.draw(g, Blocks.STONE_SLAB.defaultBlockState(), x + 13, y + 6, 18);
+                preview.draw(g, Blocks.OAK_SLAB.defaultBlockState(), x, y + 12, 18);
+            }
+
+            @Override
+            protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput output) { }
+        });
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (aboutViewport != null) {
+            int step = Math.max(1, aboutViewport.getHeight() - 12);
+            // Key numbers differ across Minecraft versions. The binding names are stable.
+            double destination = switch (InputConstants.getKey(event).getName()) {
+                case "key.keyboard.home" -> 0;
+                case "key.keyboard.end" -> aboutViewport.maxScrollAmount();
+                case "key.keyboard.page.up" -> aboutViewport.scrollAmount() - step;
+                case "key.keyboard.page.down" -> aboutViewport.scrollAmount() + step;
+                default -> Double.NaN;
+            };
+            if (!Double.isNaN(destination)) {
+                aboutViewport.setScrollAmount(destination);
+                return true;
+            }
+        }
+        return super.keyPressed(event);
+    }
+
+    @Override
+    public void removed() {
+        if (aboutViewport != null) readingPosition = aboutViewport.scrollAmount();
+        super.removed();
     }
 
     private void contact(String key, String icon, IssueReport.Kind kind) {
-        contactRow(key, icon, b -> minecraft.gui.setScreen(kind == IssueReport.Kind.BUG
+        contactRow(key, icon, b -> openContact(kind));
+    }
+
+    private void openContact(IssueReport.Kind kind) {
+        minecraft.gui.setScreen(kind == IssueReport.Kind.BUG
                 ? IssueReportClient.createScreen(this)
-                : new IssueReportScreen(this, IssueReport.message(kind, IssueReport.Topic.UNSPECIFIED, "", ""))));
+                : new IssueReportScreen(this, IssueReport.message(kind, IssueReport.Topic.UNSPECIFIED, "", "")));
     }
 
     private void contactRow(String key, String icon, Button.OnPress press) {
@@ -291,6 +401,7 @@ public final class SlabbedSettingsScreen extends Screen {
 
     @Override
     protected void repositionElements() {
+        if (aboutViewport != null) readingPosition = aboutViewport.scrollAmount();
         rebuildWidgets();
     }
 
@@ -306,15 +417,17 @@ public final class SlabbedSettingsScreen extends Screen {
         g.fill(left + 2, top + 2, right - 2, top + 38, 0xff213951);
         g.fill(left + 2, top + 38, right - 2, top + 39, 0xff456681);
         g.fill(left + 10, top + 38, left + 42, top + 39, GOLD);
-        g.blit(LOGO, left + 10, top + 7, left + 36, top + 33, 0, 1, 0, 1);
+        int inset = page == Page.ABOUT ? 3 : 7;
+        g.blit(LOGO, left + 3 + inset, top + inset, left + 43 - inset, top + 40 - inset, 0, 1, 0, 1);
         g.text(font, label("brand").copy().withStyle(net.minecraft.ChatFormatting.BOLD), left + 44, top + 9, INK);
-        g.text(font, label(picking ? selectionFull ? "limit" : "exceptions" : "tagline"), left + 44, top + 22, GOLD);
+        String subtitle = picking ? (selectionFull ? "limit" : "exceptions") : (page == Page.ABOUT ? "about.by" : "tagline");
+        g.text(font, label(subtitle), left + 44, top + 22, GOLD);
         if (saveFailed && !picking) {
             g.fill(left + 43, top + 20, right - 4, top + 34, 0xff213951);
             g.text(font, fit(label("save_error"), right - left - 48), left + 44, top + 22, 0xffffb097);
         }
         if (!saveFailed && font.width(VERSION) + 166 < right - left) {
-            g.text(font, VERSION, right - 12 - font.width(VERSION), top + 15, MUTED);
+            g.text(font, VERSION, right - 12 - font.width(VERSION), top + (page == Page.ABOUT ? 9 : 15), MUTED);
         }
         if (!compact && !picking) {
             g.fill(left + 2, top + 39, bodyX - 11, bottom - 34, 0x52061121);
