@@ -34,11 +34,57 @@ if grep -qiE "${local_path_pattern}|${session_metadata_pattern}" <<< "$metadata_
     fail "staged content contains local-path or session metadata"
 fi
 
-for local_value in "$(git config user.name || true)" "$(id -un || true)"; do
-    if [[ -n "$local_value" ]] && grep -Fq -- "$local_value" <<< "$metadata_to_scan"; then
+staged_source_additions() {
+    git diff --cached --no-renames --no-ext-diff --no-textconv --unified=0 -- "$@" |
+        awk '
+            /^diff --git / { in_hunk = 0 }
+            /^@@ / { in_hunk = 1 }
+            in_hunk && /^\+/ { print }
+        '
+}
+
+local_account="$(id -un || true)"
+if [[ -n "$local_account" ]] && grep -Fq -- "$local_account" <<< "$metadata_to_scan"; then
+    fail "staged content contains local identity metadata"
+fi
+
+configured_author="$(git config user.name || true)"
+if [[ -n "$configured_author" ]] && grep -Fq -- "$configured_author" <<< "$metadata_to_scan"; then
+    # The approved public alias has two exact English About entries. Compare digests
+    # so this attribution policy does not place the alias elsewhere in tracked text.
+    public_author_sha256='40424dc5604f0ddaf8d8a7fd59cbbd445dc772a379ea046c2c937bc7c50c3b00'
+    about_locale='src/main/resources/assets/slabbed/lang/en_us.json'
+    author_sha256="$(printf '%s' "$configured_author" | shasum -a 256 | awk '{print $1}')"
+    [[ "$author_sha256" == "$public_author_sha256" ]] || fail "staged content contains local identity metadata"
+
+    other_additions="$(staged_source_additions . ":(top,exclude,literal)$about_locale")" \
+        || fail "cannot inspect staged author metadata"
+    if grep -Fq -- "$configured_author" <<< "$other_additions" \
+        || grep -Fq -- "$configured_author" "$message_file" \
+        || grep -Fq -- "$configured_author" <<< "$(printf '%s\n' "${staged_paths[@]:-}")"; then
         fail "staged content contains local identity metadata"
     fi
-done
+
+    about_additions="$(staged_source_additions "$about_locale")" \
+        || fail "cannot inspect staged About attribution"
+    byline_seen=false
+    signature_seen=false
+    while IFS= read -r line; do
+        [[ "$line" == *"$configured_author"* ]] || continue
+        line_sha256="$(printf '%s' "$line" | shasum -a 256 | awk '{print $1}')"
+        case "$line_sha256" in
+            f2f70fd4c17f82ca739e7274dce68a0f4bff047c8eb30bbd09dfe3598f36bb40)
+                [[ "$byline_seen" == false ]] || fail "staged content contains local identity metadata"
+                byline_seen=true
+                ;;
+            0a25d40247d7db2b226c0d88aec7bb0c4d58f16139aa85135f3076c6ccb011d1)
+                [[ "$signature_seen" == false ]] || fail "staged content contains local identity metadata"
+                signature_seen=true
+                ;;
+            *) fail "staged content contains local identity metadata" ;;
+        esac
+    done <<< "$about_additions"
+fi
 
 # The configured git identity is not the only name that must stay out of public content,
 # and this public repository is the wrong place to record the others. The designated
