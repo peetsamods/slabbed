@@ -30,6 +30,7 @@
     "LeverParticleMixin",
     "RedstoneWireBlockMixin",
     "BlockItemPlacementIntentMixin",
+    "BucketVisibleTargetMixin",
     "ServerInteractBlockHitToleranceMixin",
     "BlockOnPlacedAnchorMixin",
     "WorldChunkOccupantChangeAnchorMixin",

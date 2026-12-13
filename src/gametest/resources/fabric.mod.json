@@ -15,6 +15,7 @@
     "fabric-gametest": [
       "com.slabbed.config.SlabbedConfigFileTest",
       "com.slabbed.test.SlabStackingOptionTest",
+      "com.slabbed.test.UpperSlabWaterPlacementTest",
       "com.slabbed.test.SlabbedLabFixtureTest",
       "com.slabbed.test.ChainSurvivalReproTest",
       "com.slabbed.test.ChainUnderLoweredFullBlockCapTest",
