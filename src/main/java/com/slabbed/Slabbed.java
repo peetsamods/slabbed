@@ -2,6 +2,8 @@ package com.slabbed;
 
 import com.slabbed.config.SlabbedConfig;
 import com.slabbed.network.PlacementRulesPayload;
+import com.slabbed.network.ManualDyAdjustServer;
+import com.slabbed.mixed.MixedSlabs;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
@@ -18,6 +20,8 @@ public class Slabbed implements ModInitializer {
     public void onInitialize() {
         LOGGER.info("Slabbed initialized");
         SlabbedConfig.init();
+        MixedSlabs.register();
+        ManualDyAdjustServer.registerReceiver();
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> PlacementRulesPayload.send(handler.player));
         com.slabbed.anchor.SlabAnchorAttachment.register();
         if (FabricLoader.getInstance().isDevelopmentEnvironment()) {

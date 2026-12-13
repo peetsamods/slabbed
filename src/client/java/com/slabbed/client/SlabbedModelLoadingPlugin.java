@@ -2,7 +2,9 @@ package com.slabbed.client;
 
 import com.slabbed.Slabbed;
 import com.slabbed.client.model.ChainCeilingGeometry;
+import com.slabbed.client.model.MixedSlabModel;
 import com.slabbed.client.model.OffsetBlockStateModel;
+import com.slabbed.mixed.MixedSlabs;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.minecraft.client.render.model.BakedModel;
@@ -23,8 +25,16 @@ public final class SlabbedModelLoadingPlugin {
             // time via BakedModelManager#getModel(Identifier) (Fabric-injected overload).
             plugin.addModels(ChainCeilingGeometry.MODEL_ID);
 
-            plugin.modifyModelAfterBake().register(ModelModifier.WRAP_PHASE,
-                    (model, context) -> wrapModel(context.id(), model));
+            plugin.modifyModelAfterBake().register(ModelModifier.WRAP_PHASE, (model, context) -> {
+                Identifier id = context.id();
+                if (model != null && id instanceof ModelIdentifier variant
+                        && !"inventory".equals(variant.getVariant())
+                        && MixedSlabs.ID.getNamespace().equals(id.getNamespace())
+                        && MixedSlabs.ID.getPath().equals(id.getPath())) {
+                    return new OffsetBlockStateModel(new MixedSlabModel(model));
+                }
+                return wrapModel(id, model);
+            });
         });
     }
 

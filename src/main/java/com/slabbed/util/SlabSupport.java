@@ -525,19 +525,9 @@ public final class SlabSupport {
                         || state.getBlock() instanceof PaneBlock);
     }
 
-    /**
-     * Visual dy of a connecting block (fence/wall/pane), as used by the stepped-connection
-     * check. Connecting blocks are only ever treated as visually lowered on a custom Terrain
-     * Slabs direct-support surface — which this branch does not have yet — so any slab-relative
-     * offset collapses to 0 here. (When TS compat lands on canonical, gate the collapse on the
-     * TS direct-support predicate so the check activates, exactly as on the TS branch.)
-     */
+    /** Compare recorded seats for modern connectors. Older cells retain their vanilla arm decisions. */
     public static double connectingBlockVisualDy(BlockView world, BlockPos pos, BlockState state) {
-        double dy = getYOffset(world, pos, state);
-        if (dy != 0.0) {
-            return 0.0;
-        }
-        return dy;
+        return SlabAnchorAttachment.usesFrozenPlacementHeight(world, pos) ? getYOffset(world, pos, state) : 0.0d;
     }
 
     /**
