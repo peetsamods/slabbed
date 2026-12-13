@@ -4,18 +4,61 @@
   "version": "1.0.0",
   "name": "Slabbed GameTest",
   "environment": "*",
+  "mixins": [
+    "slabbed-gametest.mixins.json"
+  ],
+  "provides": [
+    "terrain_slabs",
+    "terrainslabs"
+  ],
   "entrypoints": {
-    "fabric-gametest": [
-      "com.slabbed.test.SlabbedLabFixtureTest",
-      "com.slabbed.test.ChainSurvivalReproTest"
+    "main": [
+      "com.slabbed.test.TerrainSlabsTestShim"
     ],
-    "fabric-client-gametest": [
-      "com.slabbed.test.SlabbedLabLoweredSideSlabPlacementClientGameTest",
-      "com.slabbed.test.SlabbedLabLoweredSidePlacementLiveReproClientGameTest"
+    "client": [
+      "com.slabbed.test.AttachmentRemeshProbe",
+      "com.slabbed.test.ExtendedDepthClientProbe",
+      "com.slabbed.test.Mc1211GoblinRouteClientEntrypoint",
+      "com.slabbed.test.KeepOnlyReopenProbe"
+    ],
+    "fabric-gametest": [
+      "com.slabbed.test.Mc1211GoblinRouteCanaryGameTest",
+      "com.slabbed.test.SlabbedLabFixtureTest",
+      "com.slabbed.test.ChainSurvivalReproTest",
+      "com.slabbed.test.OffsetRaycastTargetingTest",
+      "com.slabbed.test.ExtendedDepthEntityBehaviorTest",
+      "com.slabbed.test.HangingSeatRememberedTest",
+      "com.slabbed.test.StateChangeAnchorTest",
+      "com.slabbed.test.WallSignAboveSlabTest",
+      "com.slabbed.test.ExtendedDepthShapeTest",
+      "com.slabbed.test.ExtendedDepthPlacementTest",
+      "com.slabbed.test.ExtendedDepthChainContactTest",
+      "com.slabbed.test.ExtendedDepthOperationTest",
+      "com.slabbed.test.ParticleDisplayCoverageTest",
+      "com.slabbed.test.DecoratedPotParticleTest",
+      "com.slabbed.test.ParticleUtilParticleTest",
+      "com.slabbed.test.RedstoneWireConnectionTest",
+      "com.slabbed.test.BottomSlabSpawnProofTest",
+      "com.slabbed.test.NeighborUpdateInvarianceTest",
+      "com.slabbed.config.SlabbedConfigFileTest",
+      "com.slabbed.test.SlabStackingOptionTest",
+      "com.slabbed.test.UpperSlabWaterPlacementTest",
+      "com.slabbed.test.LandingRuleLawTest",
+      "com.slabbed.test.PlacementCaptureBoundaryGameTest",
+      "com.slabbed.test.SameCellDoubleUpgradeKeepsLegacySeatTest",
+      "com.slabbed.test.PlacementDyOverlayTest",
+      "com.slabbed.anchor.FrozenFlatAttachmentCapacityTest",
+      "com.slabbed.anchor.PlacementDyAttachmentCapacityTest",
+      "com.slabbed.test.PlacementLandingRegressionTest",
+      "com.slabbed.test.HangingLoadDeferralTest",
+      "com.slabbed.test.RailSlopeProfileTest",
+      "com.slabbed.test.FenceCeilingConnectionTest",
+      "com.slabbed.test.RailVisualSignalTest",
+      "com.slabbed.test.RedstoneWireVisualStepTest"
     ]
   },
   "depends": {
-    "fabricloader": ">=0.18.1",
+    "fabricloader": ">=0.17.3",
     "fabric-gametest-api-v1": "*",
     "slabbed": "*"
   }
