@@ -1,14 +1,29 @@
 {
   "required": true,
   "package": "com.slabbed.mixin.client",
+  "plugin": "com.slabbed.mixin.SlabbedMixinConfigPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
     "BlockEntityOffsetMixin",
-    "BlockModelDyTranslateMixin",
+    "CreateFlyBlockEntityVisualAccessor",
+    "CreateFlyContainerOffsetMixin",
+    "SodiumBlockOriginAccessor",
+    "BlockRenderInfoCullMixin",
+    "SodiumLegacyRenderContextAccessor",
+    "SodiumBlockEmitterContextAccessor",
+    "BetterBlockEntitiesLegacyMeshOffsetMixin",
+    "SodiumLegacyBlockRenderContextCullMixin",
+    "SodiumInsetTopLightingMixin",
+    "ContinuityOverlayHeightMixin",
     "CarpetDyShapeMixin",
-    "GameRendererCrosshairRetargetMixin",
-    "ItemFrameRenderOffsetMixin",
-    "MinecartRenderOffsetMixin"
+    "ItemFrameDrawnFaceRenderMixin",
+    "PaintingDrawnFaceRenderMixin",
+    "GameRendererPickOffsetRaycastMixin",
+    "MinecartRenderOffsetMixin",
+    "SlabbedDependentRerenderMixin",
+    "WorldRendererImportantRemeshInvoker"
   ],
-  "injectors": { "defaultRequire": 1 }
+  "injectors": {
+    "defaultRequire": 1
+  }
 }
