@@ -18,6 +18,7 @@
     "client": [
       "com.slabbed.test.AttachmentRemeshProbe",
       "com.slabbed.test.MixedSlabClientProbe",
+      "com.slabbed.client.SettingsClientProbe",
       "com.slabbed.test.KeepOnlyReopenProbe"
     ],
     "fabric-gametest": [

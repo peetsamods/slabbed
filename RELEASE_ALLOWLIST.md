@@ -96,6 +96,16 @@ exclusion can leave a manifest advertising a class the archive no longer has. Th
 | `com/slabbed/network/ManualDyAdjustPayload` | Validated request for one signed half-step on a specific placed block. |
 | `com/slabbed/network/ManualDyAdjustServer` | Checks permission, distance, state, support and rate limits before updating a recorded height. |
 | `com/slabbed/util/ManualDyEnvelope` | Defines the half-step size and bounds from the supported offset range. |
+| `com/slabbed/client/IssueReport` | Reviewed report text and bounded GitHub draft link. |
+| `com/slabbed/client/IssueReportClient` | Menu entrypoints and access to the report screen. |
+| `com/slabbed/client/IssueReportPlacement` | Fits menu buttons beside the existing controls. |
+| `com/slabbed/client/IssueReportPreferences` | Remembers the optional pause-menu report entry. |
+| `com/slabbed/client/IssueReportScreen` | Editable local draft and review screen. |
+| `com/slabbed/client/IssueReportSession` | Requires review before any browser or clipboard action. |
+| `com/slabbed/client/SlabPreview` | Small previews render the configured block models. |
+| `com/slabbed/client/SlabbedModMenu` | Optional Mod Menu entrypoint for Slabbed settings. |
+| `com/slabbed/client/SlabbedRows` | Scrollable rows used by the settings and reporting screens. |
+| `com/slabbed/client/SlabbedSettingsScreen` | Building settings, block exceptions, controls, Help and About. |
 | `com/slabbed/mixed/MixedSlabs` | Mixed slab registration and explicit same-cell placement. |
 | `com/slabbed/mixed/MixedSlabBlock` | Full cell occupied by two slab materials. |
 | `com/slabbed/mixed/MixedSlabEntity` | Saved and synchronized material states for both slab halves. |
