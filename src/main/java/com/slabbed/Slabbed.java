@@ -24,6 +24,7 @@ public class Slabbed {
         // environment, not only a development one.
         com.slabbed.config.SlabbedConfig.init();
         com.slabbed.anchor.SlabAnchorAttachment.register(modEventBus);
+        com.slabbed.mixed.MixedSlabs.register(modEventBus);
         com.slabbed.network.SlabbedNetwork.init(modEventBus);
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
             if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {

@@ -163,6 +163,10 @@ public abstract class BlockItemPlacementIntentMixin {
     ) {
         int depth = C3_USE_ON_DEPTH.get();
         if (depth == 0) {
+            InteractionResult mixed = com.slabbed.mixed.MixedSlabs.tryCombine((BlockItem) (Object) this, context);
+            if (mixed != InteractionResult.PASS) {
+                return mixed;
+            }
             C3_ROOT_AIM.set(slabbed$c3CaptureRootAim(context));
         }
         C3_USE_ON_DEPTH.set(depth + 1);

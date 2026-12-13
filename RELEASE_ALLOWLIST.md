@@ -82,6 +82,7 @@ anything. The split above puts the fine granularity only where a leak has actual
 | `com/slabbed/Slabbed` | Mod entrypoint. |
 | `com/slabbed/anchor/*` | The dy anchor attachment and its chunk-position packet codec — the feature's data model. |
 | `com/slabbed/placement/*` | Landing resolver, connector settle, landing-hit validation — the placement law. |
+| `com/slabbed/mixed/*` | The mixed-slab block, its two saved material states, and the explicit same-cell placement action. |
 | `com/slabbed/config/*` | The mod's persistent settings file (`config/slabbed.json`) and its enums: read once at init, consulted only inside the placement transaction (maintainer ruling, 2026-09-06). Package-level and non-recursive. |
 | `com/slabbed/client/model/*` | Offset block-state model, Y-offset emitter, chain-ceiling geometry — the lowering render path. |
 | `com/slabbed/client/runtime/*` | Lowered side-slab retargeter — client targeting. |

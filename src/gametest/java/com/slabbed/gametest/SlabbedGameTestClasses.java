@@ -102,6 +102,7 @@ public final class SlabbedGameTestClasses {
             "com.slabbed.test.config.SlabbedConfigFileTest",
             "com.slabbed.test.PotSeatOptionTest",
             "com.slabbed.test.SlabStackingOptionTest",
+            "com.slabbed.test.MixedSlabTest",
             "com.slabbed.test.ManualDyAdjustLawTest"
     );
 

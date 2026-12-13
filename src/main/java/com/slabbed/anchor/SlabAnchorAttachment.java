@@ -1005,6 +1005,11 @@ public final class SlabAnchorAttachment {
         if (newState == null || newState.isAir() || !newState.getFluidState().isEmpty()) {
             return false;
         }
+        if (world instanceof Level level && level.restoringBlockSnapshots && oldState != null
+                && oldState.getBlock() instanceof com.slabbed.mixed.MixedSlabBlock
+                && newState.getBlock() instanceof SlabBlock) {
+            return true;
+        }
         boolean flowerPotStateTransition = oldState != null
                 && oldState.getBlock() instanceof FlowerPotBlock
                 && newState.getBlock() instanceof FlowerPotBlock;
