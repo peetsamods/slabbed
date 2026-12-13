@@ -547,13 +547,17 @@ public final class SlabbedSettingsScreen extends Screen {
             return;
         }
         if (art == Illustration.WATER) {
-            if (!on) water(g, x, y + 4);
-            preview.draw(g, Blocks.OAK_SLAB.defaultBlockState(), x, y + 2, 17);
-            if (on) water(g, x, y - 9);
+            if (!on) water(g, x, y + 11);
+            preview.draw(g, Blocks.OAK_SLAB.defaultBlockState(), x, y + 3, 17);
+            if (on) water(g, x, y - 5);
             return;
         }
-        int floor = y + 10;
-        float size = art == Illustration.POT ? 21 : 17;
+        int floor = y + (art == Illustration.BLOCK ? 11 : 10);
+        float size = switch (art) {
+            case POT -> 21;
+            case BLOCK -> 13;
+            default -> 17;
+        };
         int rise = Math.round(size * 0.45f);
         preview.draw(g, Blocks.STONE_SLAB.defaultBlockState(), x, floor, size);
         switch (art) {
@@ -568,7 +572,20 @@ public final class SlabbedSettingsScreen extends Screen {
     }
 
     private static void water(GuiGraphicsExtractor g, int x, int y) {
-        g.fill(x - 11, y, x + 11, y + 7, 0xdd347abe);
-        g.fill(x - 11, y, x + 11, y + 1, SKY);
+        // Project the surface and two translucent faces onto the same footprint as the slab.
+        var pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(x, y);
+        waterFace(g, new org.joml.Matrix3x2f(12, 5, -12, 5, 0, -12), 0xe669c6ef);
+        waterFace(g, new org.joml.Matrix3x2f(12, 5, 0, 7, -12, -7), 0xd23f8ed4);
+        waterFace(g, new org.joml.Matrix3x2f(12, -5, 0, 7, 0, -2), 0xd22970b8);
+        pose.popMatrix();
+    }
+
+    private static void waterFace(GuiGraphicsExtractor g, org.joml.Matrix3x2f face, int color) {
+        g.pose().pushMatrix();
+        g.pose().mul(face);
+        g.fill(0, 0, 1, 1, color);
+        g.pose().popMatrix();
     }
 }
