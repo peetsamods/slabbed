@@ -1,7 +1,11 @@
 package com.slabbed.client;
 
 import com.slabbed.Slabbed;
+import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.SlabStackingSettingPayload;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.lang.reflect.InvocationTargetException;
@@ -27,6 +31,15 @@ public final class SlabbedClient implements ClientModInitializer {
         BetaNoticeClient.init();
         IssueReportClient.init();
         FrozenDyModeClient.init();
+        ClientPlayConnectionEvents.INIT.register((handler, client) ->
+                SlabbedConfig.setRemoteAutomaticSlabStacking(client.hasSingleplayerServer() ? null : true));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
+                SlabbedConfig.setRemoteAutomaticSlabStacking(null));
+        ClientPlayNetworking.registerGlobalReceiver(SlabStackingSettingPayload.TYPE, (payload, context) -> {
+            if (!context.client().hasSingleplayerServer()) {
+                SlabbedConfig.setRemoteAutomaticSlabStacking(payload.enabled());
+            }
+        });
         // Ships in EVERY jar, default off — the standing debug-tooling rule, under the maintainer's
         // 2026-08-07 reading that the command must be INVOCABLE on a shipped jar rather than merely
         // present as bytes. Unconditional on purpose: no isDevelopmentEnvironment() guard and no

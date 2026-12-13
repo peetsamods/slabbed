@@ -99,17 +99,19 @@ public final class SlabbedConfigFileTest {
         try {
             file = tempConfigFile();
             for (SlabbedConfig.PotSeat seat : SlabbedConfig.PotSeat.values()) {
-                SlabbedConfig.writeTo(file, SlabbedConfig.withPotSeat(seat));
-                SlabbedConfig loaded = SlabbedConfig.readFrom(file);
-                if (loaded.potSeat() != seat) {
-                    throw helper.assertionException("a config written with potSeat=" + seat
-                            + " read back as " + loaded.potSeat() + "; the setting does not survive disk");
-                }
-                if (!loaded.equals(SlabbedConfig.withPotSeat(seat))) {
-                    throw helper.assertionException("the round-tripped config is not equal to the value "
-                            + "written: wrote " + SlabbedConfig.withPotSeat(seat) + ", read " + loaded);
+                for (boolean stacking : new boolean[] {true, false}) {
+                    SlabbedConfig expected = SlabbedConfig.withPotSeat(seat).withAutomaticSlabStacking(stacking);
+                    SlabbedConfig.writeTo(file, expected);
+                    SlabbedConfig loaded = SlabbedConfig.readFrom(file);
+                    helper.assertTrue(expected.equals(loaded),
+                            "Settings must round-trip: expected " + expected + ", loaded " + loaded);
                 }
             }
+            Files.writeString(file, "{\"formatVersion\":1,\"potSeat\":\"VANILLA_FLOAT\"}");
+            SlabbedConfig previousFormat = SlabbedConfig.readFrom(file);
+            helper.assertTrue(previousFormat.automaticSlabStacking()
+                            && previousFormat.potSeat() == SlabbedConfig.PotSeat.VANILLA_FLOAT,
+                    "A config without the stacking setting should keep its previous placement behavior");
         } catch (IOException exception) {
             throw helper.assertionException("could not create the temp config file: " + exception);
         } finally {

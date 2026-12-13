@@ -188,6 +188,7 @@ anything. The split above puts the fine granularity only where a leak has actual
 | `com/slabbed/network/PlacementDyCorrectionServer` | Server side of the dy correction wire. |
 | `com/slabbed/network/PlacementDyPredictionEnvelopePayload` | Client→server prediction envelope. |
 | `com/slabbed/network/FrozenDyModePayload` | Server→client join notice of which way this side's stored-height compatibility flag is set (maintainer ruling, 2026-09-06). |
+| `com/slabbed/network/SlabStackingSettingPayload` | Optional server-to-client join setting for new slab placement prediction. |
 | `com/slabbed/network/FrozenDyModeServer` | Sends that join notice; reads the flag live so the notice can never report a stale value. |
 | `com/slabbed/network/FrozenDyModeMessages` | Builds the plain-language mismatch chat text. Common on purpose: the only testable logic in the notice, kept out of the client source set so a server GameTest proves it. |
 | `com/slabbed/network/ManualDyAdjustPayload` | Client→server manual height-nudge request: the aimed cell, a signed half-step, and the aimed block's palette state id for staleness detection. Validating compact constructor; carries no magnitude, so a hostile client cannot express a multi-step request at all. |

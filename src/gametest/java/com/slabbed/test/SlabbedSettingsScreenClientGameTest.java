@@ -47,9 +47,13 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
             // Cycling the control moves the PENDING value only: nothing is saved until Done.
             ctx.runOnClient(client -> {
                 press(optionButton(client));
+                press(stackingButton(client));
                 if (SlabbedConfig.get().potSeat() != SlabbedConfig.PotSeat.FLUSH) {
                     throw new AssertionError("cycling the control must not change the active config before "
                             + "Done is pressed; it already reads " + SlabbedConfig.get().potSeat());
+                }
+                if (!SlabbedConfig.get().automaticSlabStacking()) {
+                    throw new AssertionError("cycling stacking must not save before Done");
                 }
             });
 
@@ -68,6 +72,7 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
             ctx.waitFor(client -> client.gui.screen() instanceof SlabbedSettingsScreen, 400);
             ctx.runOnClient(client -> {
                 press(optionButton(client));
+                press(stackingButton(client));
                 press(doneButton(client));
             });
             ctx.waitFor(client -> !(client.gui.screen() instanceof SlabbedSettingsScreen), 400);
@@ -75,6 +80,9 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                 if (SlabbedConfig.get().potSeat() != SlabbedConfig.PotSeat.VANILLA_FLOAT) {
                     throw new AssertionError("pressing Done must apply the pending value; the active config "
                             + "still reads " + SlabbedConfig.get().potSeat());
+                }
+                if (SlabbedConfig.get().automaticSlabStacking()) {
+                    throw new AssertionError("Done must apply the stacking switch");
                 }
                 Path file = FabricLoader.getInstance().getConfigDir().resolve("slabbed.json");
                 if (!Files.exists(file)) {
@@ -104,6 +112,15 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
         }
         throw new AssertionError("the settings screen has no option control; its widgets were never added "
                 + "to the screen (visitWidgets is what puts the layout's widgets into children())");
+    }
+
+    private static CycleButton<?> stackingButton(Minecraft client) {
+        for (GuiEventListener child : requireScreen(client).children()) {
+            if (child instanceof CycleButton<?> cycle && cycle.getValue() instanceof Boolean) {
+                return cycle;
+            }
+        }
+        throw new AssertionError("the settings screen has no stacking switch");
     }
 
     private static Button doneButton(Minecraft client) {

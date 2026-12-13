@@ -1640,6 +1640,7 @@ public abstract class BlockItemPlacementIntentMixin {
                 SlabAnchorAttachment.markWysiwygFollowClickedLoweredFace(clicked.relative(face));
             } else if (face == Direction.UP
                     && clickedState.getBlock() instanceof SlabBlock
+                    && !LandingResolver.keepSlabAtGridHeight(level, clickedState, face)
                     && Math.abs(clickedDy + 0.5d) < 1.0e-6d) {
                 SlabAnchorAttachment.markWysiwygFollowClickedLoweredFace(clicked.above());
             }

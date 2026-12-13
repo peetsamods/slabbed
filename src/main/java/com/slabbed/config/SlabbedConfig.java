@@ -5,6 +5,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.slabbed.Slabbed;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,9 +21,7 @@ import java.nio.file.Path;
  *
  * <p><b>This config is PLACEMENT-TIME ONLY.</b> Nothing on a read path may consult it: a placed
  * block's height is its stored fact for its whole life, and flipping an option must not move it
- * (LAW.md, LAW 1). The single production consumer is
- * {@code com.slabbed.placement.LandingResolver#potSeatAdjustedDy}, which both writers of a
- * placement transaction call and no read path calls.
+ * (LAW.md, LAW 1). Placement decisions consult these values before writing the height.
  *
  * <p>Lives in {@code src/main} rather than {@code src/client} because the mint that consults it runs
  * on the logical server.
@@ -47,11 +47,14 @@ public final class SlabbedConfig {
     public static final int FORMAT_VERSION = 1;
 
     private static volatile SlabbedConfig active = defaults();
+    private static volatile Boolean remoteAutomaticSlabStacking;
 
     private final PotSeat potSeat;
+    private final boolean automaticSlabStacking;
 
-    private SlabbedConfig(PotSeat potSeat) {
+    private SlabbedConfig(PotSeat potSeat, boolean automaticSlabStacking) {
         this.potSeat = potSeat;
+        this.automaticSlabStacking = automaticSlabStacking;
     }
 
     /** The live config. Placement-time reads only — never a height read (LAW.md, LAW 1). */
@@ -63,13 +66,32 @@ public final class SlabbedConfig {
         return potSeat;
     }
 
+    public boolean automaticSlabStacking() {
+        return automaticSlabStacking;
+    }
+
+    /** Uses the server's placement setting for prediction in a remote world. */
+    public static boolean automaticSlabStacking(BlockGetter world) {
+        Boolean serverSetting = remoteAutomaticSlabStacking;
+        return world instanceof Level level && level.isClientSide() && serverSetting != null
+                ? serverSetting : get().automaticSlabStacking();
+    }
+
+    public static void setRemoteAutomaticSlabStacking(Boolean enabled) {
+        remoteAutomaticSlabStacking = enabled;
+    }
+
     /** Public factory: the settings screen and the tests build a value without touching the ctor. */
     public static SlabbedConfig withPotSeat(PotSeat seat) {
-        return new SlabbedConfig(seat == null ? defaults().potSeat() : seat);
+        return new SlabbedConfig(seat == null ? defaults().potSeat() : seat, true);
+    }
+
+    public SlabbedConfig withAutomaticSlabStacking(boolean enabled) {
+        return new SlabbedConfig(potSeat, enabled);
     }
 
     public static SlabbedConfig defaults() {
-        return new SlabbedConfig(PotSeat.valueOf(POT_SEAT_SHIPPED_DEFAULT));
+        return new SlabbedConfig(PotSeat.valueOf(POT_SEAT_SHIPPED_DEFAULT), true);
     }
 
     /**
@@ -107,7 +129,12 @@ public final class SlabbedConfig {
                         version, FORMAT_VERSION);
                 return defaults();
             }
-            return new SlabbedConfig(PotSeat.valueOf(root.get("potSeat").getAsString()));
+            PotSeat seat = root.has("potSeat")
+                    ? PotSeat.valueOf(root.get("potSeat").getAsString()) : defaults().potSeat();
+            var stackingValue = root.get("automaticSlabStacking");
+            boolean stacking = stackingValue == null || !stackingValue.isJsonPrimitive()
+                    || !stackingValue.getAsJsonPrimitive().isBoolean() || stackingValue.getAsBoolean();
+            return new SlabbedConfig(seat, stacking);
         } catch (IOException | RuntimeException exception) {
             Slabbed.LOGGER.warn("[slabbed] config unreadable; using defaults", exception);
             return defaults();
@@ -135,6 +162,7 @@ public final class SlabbedConfig {
             JsonObject root = new JsonObject();
             root.addProperty("formatVersion", FORMAT_VERSION);
             root.addProperty("potSeat", config.potSeat.name());
+            root.addProperty("automaticSlabStacking", config.automaticSlabStacking);
             Files.writeString(file, new GsonBuilder().setPrettyPrinting().create().toJson(root));
         } catch (IOException | RuntimeException exception) {
             Slabbed.LOGGER.warn("[slabbed] config write failed", exception);
@@ -158,16 +186,17 @@ public final class SlabbedConfig {
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof SlabbedConfig config && config.potSeat == potSeat;
+        return other instanceof SlabbedConfig config && config.potSeat == potSeat
+                && config.automaticSlabStacking == automaticSlabStacking;
     }
 
     @Override
     public int hashCode() {
-        return potSeat.hashCode();
+        return 31 * potSeat.hashCode() + Boolean.hashCode(automaticSlabStacking);
     }
 
     @Override
     public String toString() {
-        return "SlabbedConfig[potSeat=" + potSeat + "]";
+        return "SlabbedConfig[potSeat=" + potSeat + ", automaticSlabStacking=" + automaticSlabStacking + "]";
     }
 }

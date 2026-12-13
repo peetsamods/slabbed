@@ -5,6 +5,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
+import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -33,6 +34,7 @@ public final class SlabbedSettingsScreen extends Screen {
 
     /** The pending value. Applied to the config only when Done is pressed. */
     private SlabbedConfig.PotSeat potSeat = SlabbedConfig.get().potSeat();
+    private boolean automaticSlabStacking = SlabbedConfig.get().automaticSlabStacking();
 
     public SlabbedSettingsScreen() {
         super(Component.translatable("slabbed.settings.title"));
@@ -50,7 +52,15 @@ public final class SlabbedSettingsScreen extends Screen {
                         .create(0, 0, CONTROL_WIDTH, CONTROL_HEIGHT,
                                 Component.translatable("slabbed.settings.pot_seat"),
                                 (button, value) -> potSeat = value);
-        layout.addToContents(seat);
+        CycleButton<Boolean> stacking = CycleButton.onOffBuilder(automaticSlabStacking)
+                .withTooltip(value -> Tooltip.create(Component.translatable("slabbed.settings.stacking.tooltip")))
+                .create(0, 0, CONTROL_WIDTH, CONTROL_HEIGHT,
+                        Component.translatable("slabbed.settings.stacking"),
+                        (button, value) -> automaticSlabStacking = value);
+        LinearLayout controls = LinearLayout.vertical().spacing(4);
+        controls.addChild(seat);
+        controls.addChild(stacking);
+        layout.addToContents(controls);
 
         layout.addToFooter(Button.builder(CommonComponents.GUI_DONE, button -> onDone())
                 .width(CONTROL_WIDTH)
@@ -68,8 +78,10 @@ public final class SlabbedSettingsScreen extends Screen {
     }
 
     private void onDone() {
-        if (potSeat != SlabbedConfig.get().potSeat()) {
-            SlabbedConfig.apply(SlabbedConfig.withPotSeat(potSeat));
+        SlabbedConfig pending = SlabbedConfig.withPotSeat(potSeat)
+                .withAutomaticSlabStacking(automaticSlabStacking);
+        if (!pending.equals(SlabbedConfig.get())) {
+            SlabbedConfig.apply(pending);
         }
         onClose();
     }

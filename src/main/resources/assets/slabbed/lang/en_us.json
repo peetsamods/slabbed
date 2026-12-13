@@ -2,6 +2,8 @@
   "mod.slabbed.name": "Slabbed",
   "slabbed.settings.title": "Slabbed Settings",
   "slabbed.settings.pot_seat": "Flower pot height",
+  "slabbed.settings.stacking": "Automatic slab stacking",
+  "slabbed.settings.stacking.tooltip": "Off keeps newly stacked slabs at normal height. Existing slabs and ordinary double-slab merges stay the same. In multiplayer, the server setting decides.",
   "slabbed.settings.pot_seat.flush": "Sit flush",
   "slabbed.settings.pot_seat.vanilla_float": "Keep vanilla's gap",
   "slabbed.settings.pot_seat.flush.tooltip": "Flower pots sit right on the surface you can see, with no gap. This only changes pots you place from now on.",

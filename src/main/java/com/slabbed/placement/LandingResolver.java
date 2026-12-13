@@ -169,6 +169,12 @@ public final class LandingResolver {
                 && state.hasProperty(BlockStateProperties.HORIZONTAL_FACING);
     }
 
+    /** Applies while placing a slab on a support. Same-cell merges retain the existing height. */
+    public static boolean keepSlabAtGridHeight(BlockGetter world, BlockState support, Direction face) {
+        return face == Direction.UP && !SlabbedConfig.automaticSlabStacking(world)
+                && (support.getBlock() instanceof SlabBlock || SlabSupport.isTaggedSlab(support));
+    }
+
     /**
      * Conservative state-role classification for admission and hit-validation guards. Placement
      * capture and landing use the positional gate so deferral follows the actual vertical-offset
@@ -296,6 +302,9 @@ public final class LandingResolver {
 
         BlockPos ownerPos = placedPos.relative(clickedFace.getOpposite());
         BlockState ownerState = world.getBlockState(ownerPos);
+        if (family == Family.SLAB && keepSlabAtGridHeight(world, ownerState, clickedFace)) {
+            return new PlacementResolution(placedPos, 0.0d, false);
+        }
         double ownerVisibleDy = visibleOwnerDy(world, ownerPos, ownerState);
 
         double landingDy;
@@ -355,6 +364,9 @@ public final class LandingResolver {
         if (world != null && aim.ownerPos().equals(actualTarget)) {
             BlockPos supportPos = actualTarget.below();
             BlockState supportState = world.getBlockState(supportPos);
+            if (family == Family.SLAB && keepSlabAtGridHeight(world, supportState, Direction.UP)) {
+                return new PlacementResolution(actualTarget, 0.0d, false);
+            }
             double supportDy = supportState.isAir() ? 0.0
                     : visibleOwnerDy(world, supportPos, supportState);
             double replacedSeat = supportPos.getY() + supportDy + topPlaneOffset(supportState)
@@ -362,6 +374,9 @@ public final class LandingResolver {
             return Double.isFinite(replacedSeat)
                     ? new PlacementResolution(actualTarget, replacedSeat, false)
                     : null;
+        }
+        if (family == Family.SLAB && keepSlabAtGridHeight(world, aim.ownerState(), aim.clickedFace())) {
+            return new PlacementResolution(actualTarget, 0.0d, false);
         }
         double landingDy;
         if (aim.clickedFace() == Direction.UP) {

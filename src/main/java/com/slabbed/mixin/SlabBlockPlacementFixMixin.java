@@ -1,5 +1,6 @@
 package com.slabbed.mixin;
 
+import com.slabbed.placement.LandingResolver;
 import com.slabbed.util.SlabSupport;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -26,6 +27,7 @@ public abstract class SlabBlockPlacementFixMixin {
         BlockPos pos = ctx.getClickedPos();
         BlockPos belowPos = pos.below();
         BlockState below = ctx.getLevel().getBlockState(belowPos);
+        if (LandingResolver.keepSlabAtGridHeight(ctx.getLevel(), below, ctx.getClickedFace())) return;
 
         double dyBelow = SlabSupport.getYOffset(ctx.getLevel(), belowPos, below);
         if (dyBelow == 0.0) return;
