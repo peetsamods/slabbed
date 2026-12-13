@@ -28,6 +28,11 @@ com/slabbed/config/SlabbedConfig.class
 com/slabbed/config/SlabbedConfig$PotSeat.class
 com/slabbed/network/
 com/slabbed/network/PlacementRulesPayload.class
+com/slabbed/network/ManualHeightAdjustment.class
+com/slabbed/network/ManualHeightAdjustment$Result.class
+com/slabbed/placement/
+com/slabbed/placement/ConnectorPlacementSettle.class
+com/slabbed/client/ManualDyKeybind.class
 com/slabbed/mixed/
 com/slabbed/mixed/MixedSlabBlock.class
 com/slabbed/mixed/MixedSlabEntity.class
@@ -279,6 +284,10 @@ com/slabbed/config/
 com/slabbed/config/SlabbedConfig.java
 com/slabbed/network/
 com/slabbed/network/PlacementRulesPayload.java
+com/slabbed/network/ManualHeightAdjustment.java
+com/slabbed/placement/
+com/slabbed/placement/ConnectorPlacementSettle.java
+com/slabbed/client/ManualDyKeybind.java
 com/slabbed/mixed/
 com/slabbed/mixed/MixedSlabBlock.java
 com/slabbed/mixed/MixedSlabEntity.java

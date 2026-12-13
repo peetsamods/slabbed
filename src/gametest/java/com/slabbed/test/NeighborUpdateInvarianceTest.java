@@ -308,6 +308,27 @@ public final class NeighborUpdateInvarianceTest {
         return pos;
     }
 
+    @GameTest(templateNamespace = "fabric-gametest-api-v1", template = TEMPLATE)
+    public void explicitRaisePersistsAfterSupportRemoval(GameTestHelper test) {
+        var level = test.getLevel();
+        var pos = mixedSlabFixture(test);
+        var player = new net.minecraft.server.level.ServerPlayer(level.getServer(), level,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "HeightProof"),
+                net.minecraft.server.level.ClientInformation.createDefault()) {
+            @Override
+            public boolean isCreative() {
+                return true;
+            }
+        };
+        player.setPos(pos.getX() + 1.5d, pos.getY(), pos.getZ() + 0.5d);
+        var adjust = new com.slabbed.network.ManualHeightAdjustment(pos, (byte) 1, Block.getId(level.getBlockState(pos)));
+        test.assertTrue(adjust.apply(player) == com.slabbed.network.ManualHeightAdjustment.Result.APPLIED,
+                "the saved block should move one half-step");
+        level.removeBlock(pos.below(), false);
+        test.assertTrue(storedFact(level, pos).orElse(999) == 0, "the edited height should survive losing its support");
+        test.succeed();
+    }
+
     private static UseOnContext mixedSlabContext(GameTestHelper test, BlockPos pos, ItemStack held) {
         var player = test.makeMockPlayer(GameType.SURVIVAL);
         player.setShiftKeyDown(true);

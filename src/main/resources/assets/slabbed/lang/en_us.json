@@ -14,5 +14,16 @@
   "commands.slabbed.deep_mode.canceled": "Deep mode remains off; no save setting was changed.",
   "commands.slabbed.deep_mode.no_confirmation": "No active deep-mode confirmation exists. Run /slabbed deep-mode enable first.",
   "commands.slabbed.deep_mode.locked": "This save's consent data is newer or unreadable; deep mode remains locked off.",
-  "commands.slabbed.deep_mode.no_server": "Deep mode could not find an active server save."
+  "commands.slabbed.deep_mode.no_server": "Deep mode could not find an active server save.",
+  "key.category.slabbed.slabbed": "Slabbed",
+  "key.slabbed.manual_dy_raise": "Raise block",
+  "key.slabbed.manual_dy_lower": "Lower block",
+  "slabbed.nudge.applied": "Block height adjusted",
+  "slabbed.nudge.permission": "You need Creative mode or operator permission to adjust heights here.",
+  "slabbed.nudge.range": "That block is out of reach.",
+  "slabbed.nudge.stale": "The targeted block changed.",
+  "slabbed.nudge.no_height": "This block has no editable placement height.",
+  "slabbed.nudge.limit": "That height is outside the permitted range.",
+  "slabbed.nudge.support": "The block would enter its support.",
+  "block.slabbed.mixed_slab": "Mixed slab"
 }

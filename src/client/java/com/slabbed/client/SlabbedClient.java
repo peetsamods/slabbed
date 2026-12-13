@@ -12,5 +12,6 @@ public final class SlabbedClient {
         SlabAnchorClientSync.init(NeoForge.EVENT_BUS);
         SlabPlacementHeightClientSync.init(NeoForge.EVENT_BUS);
         DeepDyConsentClientSync.init(NeoForge.EVENT_BUS);
+        ManualDyKeybind.init(modEventBus, NeoForge.EVENT_BUS);
     }
 }

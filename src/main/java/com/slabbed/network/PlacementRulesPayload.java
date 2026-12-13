@@ -20,12 +20,17 @@ public record PlacementRulesPayload(SlabbedConfig rules) implements CustomPacket
             StreamCodec.of(PlacementRulesPayload::write, PlacementRulesPayload::read);
 
     public static void register(IEventBus modEventBus) {
-        modEventBus.addListener((net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent event) ->
-                event.registrar("1").optional().playToClient(TYPE, CODEC, (payload, context) -> {
-                    if (!context.connection().isMemoryConnection()) {
-                        SlabbedConfig.setRemote(payload.rules(), true);
-                    }
-                }));
+        modEventBus.addListener((net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent event) -> {
+            var registrar = event.registrar("1").optional();
+            registrar.playToClient(TYPE, CODEC, (payload, context) -> {
+                if (!context.connection().isMemoryConnection()) {
+                    SlabbedConfig.setRemote(payload.rules(), true);
+                }
+            });
+            registrar.playToServer(ManualHeightAdjustment.TYPE, ManualHeightAdjustment.CODEC, (payload, context) -> {
+                if (context.player() instanceof ServerPlayer player) payload.reply(player);
+            });
+        });
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) send(player);
         });
