@@ -185,7 +185,7 @@ public final class ManualDyAdjustServer {
             return new Result(Outcome.DENIED_NO_SUPPORT, current, current);
         }
 
-        long tick = level.getTime();
+        long tick = level.getServer().getTicks();
         LAST_ADJUST_TICK.entrySet().removeIf(entry -> entry.getValue() == null || entry.getValue() != tick);
         if (LAST_ADJUST_TICK.putIfAbsent(player.getUuid(), tick) != null) {
             return Result.denied(Outcome.DENIED_RATE);
