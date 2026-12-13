@@ -3,6 +3,7 @@ package com.slabbed.mixin;
 import com.slabbed.util.HangingSeatDyHolder;
 import com.slabbed.util.SlabSupport;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -10,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.BlockAttachedEntity;
 import net.minecraft.world.entity.decoration.HangingEntity;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -153,6 +155,16 @@ public abstract class HangingEntityRememberedSeatMixin extends BlockAttachedEnti
         }
         BlockState support = supportChunk.getBlockState(supportPos);
         double dy = SlabSupport.getYOffset(level, supportPos, support);
+        // A vertical frame starts at the cell boundary. Include the inset of the clicked
+        // face once, in addition to any translation the support already carries.
+        if ((Object) this instanceof ItemFrame) {
+            Direction face = this.getDirection();
+            if (face == Direction.UP && SlabSupport.isBottomSlab(support)) {
+                dy -= 0.5d;
+            } else if (SlabSupport.isTopSlabUndersideSupport(support, face)) {
+                dy += 0.5d;
+            }
+        }
         this.slabbed$restoreHangSeatDy(Double.isFinite(dy) ? dy : 0.0d);
         return true;
     }
