@@ -1,39 +1,44 @@
 package com.slabbed.client;
 
 import com.slabbed.Slabbed;
+import com.slabbed.client.model.ChainCeilingGeometry;
 import com.slabbed.client.model.OffsetBlockStateModel;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBlockStateModel;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.TorchBlock;
-import net.minecraft.block.WallTorchBlock;
-import net.minecraft.client.render.model.BlockStateModel;
+import net.minecraft.client.render.model.BakedModel;
+import net.minecraft.client.render.model.MultipartBakedModel;
+import net.minecraft.client.render.model.WeightedBakedModel;
+import net.minecraft.client.util.ModelIdentifier;
+import net.minecraft.util.Identifier;
 
 public final class SlabbedModelLoadingPlugin {
     private SlabbedModelLoadingPlugin() {
     }
 
     public static void init() {
-        Slabbed.LOGGER.info("[Slabbed] ModelLoadingPlugin init: registering AfterBakeBlock modifier");
-        ModelLoadingPlugin.register(plugin -> plugin.modifyBlockModelAfterBake().register(ModelModifier.WRAP_PHASE, (model, context) -> {
-            if (context.state() != null && context.state().isOf(Blocks.CRAFTING_TABLE)) {
-                Slabbed.LOGGER.info("[Slabbed] AfterBakeBlock hit: state={} modelClass={} fabric={}",
-                        context.state(),
-                        model == null ? "null" : model.getClass().getName(),
-                        (model instanceof FabricBlockStateModel));
-            }
+        Slabbed.LOGGER.info("[Slabbed] ModelLoadingPlugin init: registering baked model wrapper");
+        ModelLoadingPlugin.register(plugin -> {
+            // Force-load and bake the elongated chain model used as alternate geometry for a
+            // vertical chain hanging directly under a slab ceiling support. Retrieved at render
+            // time via BakedModelManager#getModel(Identifier) (Fabric-injected overload).
+            plugin.addModels(ChainCeilingGeometry.MODEL_ID);
 
-            if (context.state() != null && (context.state().getBlock() instanceof TorchBlock || context.state().getBlock() instanceof WallTorchBlock)) {
-                Slabbed.LOGGER.info("[Slabbed] AfterBake TORCH modelClass={} fabric={}",
-                        model == null ? "null" : model.getClass().getName(),
-                        (model instanceof FabricBlockStateModel));
-            }
+            plugin.modifyModelAfterBake().register(ModelModifier.WRAP_PHASE,
+                    (model, context) -> wrapModel(context.id(), model));
+        });
+    }
 
-            if (model instanceof FabricBlockStateModel) {
-                return new OffsetBlockStateModel((BlockStateModel) model);
-            }
+    static BakedModel wrapModel(Identifier topLevelId, BakedModel model) {
+        // 1.20.1: the context hands back a plain Identifier that is a ModelIdentifier for block-state
+        // variants; the inventory variant is the literal "inventory" there.
+        if (model == null
+                || (topLevelId instanceof ModelIdentifier variantId && "inventory".equals(variantId.getVariant()))
+                || model instanceof OffsetBlockStateModel
+                || model instanceof MultipartBakedModel
+                || model instanceof WeightedBakedModel) {
             return model;
-        }));
+        }
+
+        return new OffsetBlockStateModel(model);
     }
 }

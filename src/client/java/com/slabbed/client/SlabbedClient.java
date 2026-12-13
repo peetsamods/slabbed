@@ -1,18 +1,40 @@
 package com.slabbed.client;
 
 import com.slabbed.Slabbed;
+import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.PlacementRulesPayload;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import com.slabbed.util.RuntimeDiagnostics;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.text.Text;
 
 import java.lang.reflect.InvocationTargetException;
 
 public final class SlabbedClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        RuntimeDiagnostics.logInspectSessionStart();
         SlabbedModelLoadingPlugin.init();
         SlabAnchorClientSync.init();
-        com.slabbed.client.debug.BsFbLiveTraceClient.init();
+        PlacementDyPredictionClient.init();
+        ClientPlayConnectionEvents.INIT.register((handler, client) ->
+                SlabbedConfig.setRemote(client.getServer() == null ? SlabbedConfig.defaults() : null, false));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SlabbedConfig.setRemote(null, false));
+        ClientPlayNetworking.registerGlobalReceiver(PlacementRulesPayload.CHANNEL, (client, handler, buffer, sender) -> {
+            SlabbedConfig rules = PlacementRulesPayload.read(buffer).rules();
+            client.execute(() -> {
+                if (client.getServer() == null && client.getNetworkHandler() == handler) {
+                    SlabbedConfig.setRemote(rules, true);
+                }
+            });
+        });
+        RuntimeDiagnostics.initBsFbLiveTraceClient();
         initGapFillerOverlay();
+        initTargetDyOverlay();
         initScreenshotCaptureService();
     }
 
@@ -23,6 +45,18 @@ public final class SlabbedClient implements ClientModInitializer {
         invokeStaticInit(
                 "com.slabbed.client.GapFillerOverlay",
                 "gap filler overlay");
+    }
+
+    private static void initTargetDyOverlay() {
+        TargetDyOverlay.init();
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+                dispatcher.register(ClientCommandManager.literal("slabdy")
+                        .executes(context -> {
+                            boolean enabled = TargetDyOverlay.toggle();
+                            context.getSource().sendFeedback(Text.literal(
+                                    "[slabbed] target dy overlay " + (enabled ? "ON" : "OFF")));
+                            return 1;
+                        })));
     }
 
     private static void initScreenshotCaptureService() {

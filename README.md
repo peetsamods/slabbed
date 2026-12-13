@@ -20,10 +20,10 @@ Slabbed treats the **top face** of the following as valid ground:
 Other partial blocks (stairs, fences, walls, trapdoors, panes) are intentionally **not** affected.
 
 ## Compatibility
-- Minecraft: **1.21.11**
-- Loader: **Fabric**
-- Java: **21**
-- Environment: **Server-side** (works in singleplayer and on servers; clients do not need the mod)
+- Minecraft: **1.20.3 and 1.20.4** (one file)
+- Loader: **Fabric** (Fabric Loader 0.16 or newer, Fabric API 0.96 or newer; the 1.20.4 API builds run on 1.20.3)
+- Java: **17** or newer
+- Environment: **Client and server** for multiplayer; singleplayer works through the local integrated server.
 
 ### Limitations
 - Carpet and snow layers cannot coexist with slab placement in the same block space; placing a slab will replace them (vanilla behavior). Slabbed prevents ghosting by excluding thin top-layer blocks from visual offsets.
@@ -39,13 +39,29 @@ Other partial blocks (stairs, fences, walls, trapdoors, panes) are intentionally
 2. Install Fabric API
 3. Drop the Slabbed `.jar` into your `mods` folder
 
+## How placement heights work (0.5.2 and later)
+
+Every block you place records its exact height at placement time and keeps it: breaking its
+support, building next to it, reloading, or restarting changes nothing. See LAW.md — this
+document does not redefine that rule.
+
+Blocks that already exist in a world from an earlier version are left exactly as they are. They
+keep the earlier behavior until you break and re-place them; nothing moves when an older world is
+loaded, and there is no conversion, prompt, or backup step.
+
+Placement reaches through three blocks of depth on a sixteenth-of-a-block grid. Item frames,
+minecarts, boats, and armor stands on blocks placed in this version sit at the block's real height.
+
+`-Dslabbed.frozenDy=true` (a JVM option) makes every block, old or new, read its stored height;
+a block with no stored height then reads flat. It exists for testing, not for playing older worlds.
+
 ## Status
-Slabbed is currently in **alpha**.  
-Behavior is intentionally limited and may expand incrementally as edge cases are validated.
+Slabbed is currently in **alpha**: the placement core was rebuilt around permanent heights and
+verified by the automated suite and a native client proof, but it has not yet had wide play-testing.
 
 ## License
 This project is licensed under **GPL-3.0-only**.  
-Source code is available at: https://github.com/joolbits/slabbed
+Source code is available at: https://github.com/peetsamods/slabbed
 
 ## Lowered Side Slab Proof Bundle
 
@@ -57,4 +73,4 @@ Canonical proof artifacts are written under:
 
 ## Issues / Feedback
 Bug reports and suggestions can be filed on GitHub:  
-https://github.com/joolbits/slabbed/issues
+https://github.com/peetsamods/slabbed/issues
