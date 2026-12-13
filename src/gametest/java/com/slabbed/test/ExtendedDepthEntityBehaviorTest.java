@@ -365,7 +365,10 @@ public final class ExtendedDepthEntityBehaviorTest {
         ServerWorld world = context.getWorld();
         PlayerEntity player = context.createMockPlayer(GameMode.SURVIVAL);
         List<String> failures = new ArrayList<>();
-        BlockPos flatSupport = context.getAbsolutePos(new BlockPos(4, 16, 4));
+        // Keep all four supports in the ticketed chunk, even when the test origin crosses a chunk edge.
+        BlockPos anchor = context.getAbsolutePos(new BlockPos(4, 16, 4));
+        ChunkPos chunk = new ChunkPos(anchor);
+        BlockPos flatSupport = new BlockPos(chunk.getStartX() + 4, anchor.getY(), chunk.getStartZ() + 4);
         BlockPos deepSupport = flatSupport.south(8);
         ArmorStandEntity flat = placeArmorStand(
                 context, world, player, flatSupport, 0.0d, "flat armor stand");
