@@ -179,6 +179,16 @@ no inert, undeclared mixin shipping on this line.
 | Entry | Reason |
 | --- | --- |
 | `com/slabbed/client/BetaNoticeClient` | Shipped one-time beta notice on world join. |
+| `com/slabbed/client/IssueReport` | Player-facing report and feedback drafts. |
+| `com/slabbed/client/IssueReportClient` | Menu entry points and access to the reviewed report form. |
+| `com/slabbed/client/IssueReportPlacement` | Fits the settings and report buttons into their vanilla menus. |
+| `com/slabbed/client/IssueReportPreferences` | Local pause-menu shortcut preference. |
+| `com/slabbed/client/IssueReportScreen` | Report, feature request and feedback form with review. |
+| `com/slabbed/client/IssueReportSession` | Collects only the details approved by the player. |
+| `com/slabbed/client/SlabPreview` | Draws previews from the active resource pack. |
+| `com/slabbed/client/SlabbedModMenu` | Optional settings entry for Mod Menu. |
+| `com/slabbed/client/SlabbedRows` | Native list layout for the settings controls. |
+| `com/slabbed/client/SlabbedSettingsScreen` | Shared placement draft and accessible in-game settings. |
 | `com/slabbed/client/BetaNoticeSessionGate` | Per-session gate for the beta notice. |
 | `com/slabbed/client/BetaNoticeDismissedWorlds` | Per-world "don't show again" store for the beta notice. |
 | `com/slabbed/client/ClientDy` | Client-side dy lookup — the render and collision read path. |

@@ -1,0 +1,642 @@
+package com.slabbed.client;
+
+import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.PlacementRulesPayload;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.block.Block;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.SlabBlock;
+import net.minecraft.block.enums.SlabType;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gl.RenderPipelines;
+import net.minecraft.client.input.KeyInput;
+import net.minecraft.client.gui.screen.ConfirmLinkScreen;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.screen.option.KeybindsScreen;
+import net.minecraft.client.gui.tooltip.Tooltip;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
+import net.minecraft.screen.ScreenTexts;
+import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
+
+/** One placement draft is shared by all pages and applied only with Done. */
+public final class SlabbedSettingsScreen extends Screen {
+    private static final int INK = 0xfff4f8ff;
+    private static final int MUTED = 0xffbbcee1;
+    private static final int SKY = 0xff94dafa;
+    private static final int GOLD = 0xffffcf77;
+    private static final Identifier LOGO = Identifier.of("slabbed", "icon.png");
+    private static final Identifier STONE = Identifier.ofVanilla("textures/block/stone.png");
+    private static final URI GUIDE = URI.create("https://latitude-slabbed-field-guide.joolcode.chatgpt.site/slabbed/how-it-works");
+    private static final String VERSION = FabricLoader.getInstance().getModContainer("slabbed")
+            .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("");
+    private static final List<String> ABOUT_NOTE = List.of("about.title", "about.origin", "about.life", "about.hobby",
+            "about.ai", "about.disclosure", "about.care", "about.contribute", "about.developers", "about.players");
+    private static final boolean OFFGRID = FabricLoader.getInstance().isModLoaded("offgrid");
+
+    private enum Page { BUILDING, CONTROLS, ADVANCED, HELP, ABOUT }
+    private enum Art { STACK, POT, MIX, WATER, BLOCK, KEYS, BOOK }
+
+    private final Screen parent;
+    private final SlabPreview preview = new SlabPreview();
+    private SlabbedConfig draft = SlabbedConfig.get();
+    private Page page = Page.BUILDING;
+    private SlabbedRows rows;
+    private int left, top, right, bottom;
+    private boolean compact;
+    private boolean locked;
+    private boolean shared;
+    private boolean picking;
+    private boolean selectedOnly;
+    private boolean saveFailed;
+    private boolean preferenceFailed;
+    private boolean selectionFull;
+    private double readingPosition;
+    private String query = "";
+    private List<BlockChoice> choices;
+
+    private record BlockChoice(Identifier id, Block block, Text name, String modName, String searchable) { }
+
+    public SlabbedSettingsScreen() {
+        this(null);
+    }
+
+    public SlabbedSettingsScreen(Screen parent) {
+        super(label("title"));
+        this.parent = parent;
+    }
+
+    static Text label(String key, Object... args) {
+        return Text.translatable("slabbed.settings." + key, args);
+    }
+
+    @Override
+    protected void init() {
+        locked = client.world != null && client.getServer() == null;
+        if (locked) {
+            draft = SlabbedConfig.effective(client.world);
+            shared = SlabbedConfig.receivedServerRules();
+        }
+        int panelWidth = Math.min(526, width - 12);
+        int panelHeight = Math.min(340, height - 12);
+        left = (width - panelWidth) / 2;
+        top = (height - panelHeight) / 2;
+        right = left + panelWidth;
+        bottom = top + panelHeight;
+        compact = panelWidth < 416;
+        if (picking) {
+            picker();
+            return;
+        }
+
+        navigation();
+        int bodyX = left + (compact ? 10 : 124);
+        int bodyTop = top + (compact ? 69 : 48);
+        int rowHeight = switch (page) {
+            case BUILDING, ADVANCED -> 48;
+            case CONTROLS -> 27;
+            case HELP, ABOUT -> 25;
+        };
+        rows = addDrawableChild(new SlabbedRows(client, bodyX, bodyTop, right - bodyX - 8,
+                bottom - 39 - bodyTop, rowHeight));
+        if (locked && (page == Page.BUILDING || page == Page.ADVANCED)) {
+            note(shared ? "locked" : "local_only", GOLD);
+        }
+        switch (page) {
+            case BUILDING -> building();
+            case CONTROLS -> controls();
+            case ADVANCED -> advanced();
+            case HELP -> help();
+            case ABOUT -> about();
+        }
+        rows.setScrollY(readingPosition);
+        footer();
+    }
+
+    @Override
+    public void tick() {
+        if (locked && client.world != null && (shared != SlabbedConfig.receivedServerRules()
+                || !draft.equals(SlabbedConfig.effective(client.world)))) redraw(true);
+    }
+
+    private void navigation() {
+        int step = compact ? (right - left - 16) / Page.values().length : 0;
+        for (Page target : Page.values()) {
+            int index = target.ordinal();
+            var button = new Action(left + 9 + step * index, top + 43 + (compact ? 0 : index * 25),
+                    compact ? step - 2 : 96, 21, label(target.name().toLowerCase(Locale.ROOT)),
+                    target == page, false, b -> {
+                        page = target;
+                        readingPosition = 0;
+                        clearAndInit();
+                        setFocused(children().get(index));
+                    });
+            addDrawableChild(button);
+        }
+    }
+
+    private void building() {
+        stacking();
+        option("pot_seat", Art.POT, () -> draft.potSeat() == SlabbedConfig.PotSeat.FLUSH,
+                () -> draft = draft.withSeat(draft.potSeat() == SlabbedConfig.PotSeat.FLUSH
+                        ? SlabbedConfig.PotSeat.VANILLA_FLOAT : SlabbedConfig.PotSeat.FLUSH));
+        materialsAndWater();
+        note("future", MUTED);
+    }
+
+    private void advanced() {
+        action(label("exceptions").copy().append("   ·   ").append(Integer.toString(draft.selectedBlocks().size())),
+                b -> {
+                    picking = true;
+                    selectionFull = false;
+                    readingPosition = 0;
+                    clearAndInit();
+                });
+        option("full", Art.BLOCK, () -> draft.lowerFullBlocks(),
+                () -> draft = draft.withFullBlocks(!draft.lowerFullBlocks()));
+        stacking();
+        materialsAndWater();
+        note("future", MUTED);
+    }
+
+    private void stacking() {
+        option("stacking", Art.STACK, () -> draft.automaticSlabStacking(),
+                () -> draft = draft.withAutomaticSlabStacking(!draft.automaticSlabStacking()));
+    }
+
+    private void materialsAndWater() {
+        option("mix", Art.MIX, () -> draft.mixedSlabs(), () -> draft = draft.withMixing(!draft.mixedSlabs()));
+        option("water", Art.WATER, () -> draft.pourAbove(), () -> draft = draft.withPourAbove(!draft.pourAbove()));
+    }
+
+    private void controls() {
+        note("controls_hint", MUTED);
+        for (boolean up : new boolean[] {true, false}) {
+            action(label(up ? "raise" : "lower").copy().append("   ·   ").append(ManualDyKeybind.binding(up)),
+                    b -> client.setScreen(new KeybindsScreen(this, client.options)));
+        }
+        heading("mix_help");
+        note("normal", MUTED);
+        var pauseLabel = label("pause").copy().append("   ·   ")
+                .append(IssueReportPreferences.showPauseButton() ? ScreenTexts.ON : ScreenTexts.OFF);
+        action(pauseLabel, button -> {
+            preferenceFailed = !IssueReportPreferences.setShowPauseButton(!IssueReportPreferences.showPauseButton());
+            redraw(true);
+        });
+        if (preferenceFailed) {
+            rows.paragraph(Text.translatable("slabbed.report.preference_save_failed"), 0xffffae99);
+        }
+    }
+
+    private void help() {
+        heading("contact");
+        action(label("report"), b -> client.setScreen(IssueReportClient.createScreen(this)));
+        action(label("feature"), b -> openMessage(IssueReport.Kind.FEATURE));
+        action(label("feedback"), b -> openMessage(IssueReport.Kind.FEEDBACK));
+        heading("guide");
+        guide("ordinary", "ordinary.text", Art.STACK);
+        guide("mix_help", "normal", Art.MIX);
+        guide("height", "height.text", Art.KEYS);
+        guide("pour", "pour.text", Art.WATER);
+        guide("multi", "multi.text", Art.BOOK);
+        action(label("online"), ConfirmLinkScreen.opening(this, GUIDE));
+    }
+
+    private void guide(String title, String detail, Art art) {
+        rows.row((context, x, y, w, h) -> {
+            var matrices = context.getMatrices();
+            matrices.pushMatrix();
+            try {
+                matrices.translate(x + 15.0f, y + 11.0f);
+                matrices.scale(0.55f);
+                drawArt(context, art, 0, 0, true);
+            } finally {
+                matrices.popMatrix();
+            }
+            context.drawTextWithShadow(textRenderer, label(title), x + 32, y + 7, GOLD);
+        });
+        note(detail, MUTED);
+    }
+
+    private void about() {
+        for (String key : ABOUT_NOTE) {
+            int color = switch (key) {
+                case "about.title" -> GOLD;
+                case "about.ai", "about.contribute" -> SKY;
+                default -> INK;
+            };
+            rows.paragraph(label(key), color);
+        }
+        rows.paragraph(label("about.thanks"), GOLD);
+        rows.row((context, x, y, w, h) -> {
+            int center = x + w / 2;
+            preview.draw(context, Blocks.OAK_SLAB.getDefaultState(), center + 13, y + 17, 13);
+            preview.draw(context, Blocks.LANTERN.getDefaultState(), center + 13, y + 11, 15);
+            preview.draw(context, Blocks.STONE_SLAB.getDefaultState(), center - 10, y + 19, 13);
+            preview.draw(context, Blocks.POTTED_POPPY.getDefaultState(), center - 10, y + 13, 15);
+        });
+        inlineActions(List.of("about.github", "feedback"), List.of(
+                ConfirmLinkScreen.opening(this, URI.create("https://github.com/peetsamods/slabbed")),
+                b -> openMessage(IssueReport.Kind.FEEDBACK)));
+        inlineActions(List.of("guide", "about.modrinth", "about.curseforge"), List.of(
+                ConfirmLinkScreen.opening(this, GUIDE),
+                ConfirmLinkScreen.opening(this, URI.create("https://modrinth.com/mod/slabbed")),
+                ConfirmLinkScreen.opening(this, URI.create("https://www.curseforge.com/minecraft/mc-mods/slabbed"))));
+    }
+
+    @Override
+    public Text getNarratedTitle() {
+        if (picking) return label("exceptions");
+        if (page == Page.ABOUT) {
+            var narration = label("about.by").copy();
+            ABOUT_NOTE.forEach(key -> narration.append("\n").append(label(key)));
+            return narration.append("\n").append(label("about.thanks"));
+        }
+        if (page == Page.HELP) {
+            var narration = label("contact").copy();
+            for (String key : List.of("ordinary.text", "normal", "height.text", "pour.text", "multi.text")) {
+                narration.append("\n").append(label(key));
+            }
+            return narration;
+        }
+        return super.getNarratedTitle();
+    }
+
+    private void openMessage(IssueReport.Kind kind) {
+        client.setScreen(new IssueReportScreen(this, IssueReport.message(kind, IssueReport.Topic.UNSPECIFIED, "", "")));
+    }
+
+    private void heading(String key) {
+        note(key, GOLD);
+    }
+
+    private void note(String key, int color) {
+        rows.paragraph(label(key), color);
+    }
+
+    private void option(String name, Art art, BooleanSupplier enabled, Runnable change) {
+        var card = new SettingCard(rows.getRowWidth(), name, art, enabled, change);
+        card.active = !locked && !(art == Art.MIX && OFFGRID);
+        rows.row((context, x, y, w, h) -> { }, new SlabbedRows.PlacedWidget(card, 0, 0));
+    }
+
+    private void action(Text text, ButtonWidget.PressAction press) {
+        int w = rows.getRowWidth();
+        rows.row((context, x, y, width, height) -> { },
+                new SlabbedRows.PlacedWidget(new Action(0, 0, w, 21, text, false, false, press), 0, 0));
+    }
+
+    private void inlineActions(List<String> keys, List<ButtonWidget.PressAction> actions) {
+        int count = keys.size();
+        int w = (rows.getRowWidth() - (count - 1) * 4) / count;
+        var widgets = new SlabbedRows.PlacedWidget[count];
+        for (int i = 0; i < count; i++) {
+            widgets[i] = new SlabbedRows.PlacedWidget(
+                    new Action(0, 0, w, 21, label(keys.get(i)), false, i == 0, actions.get(i)), i * (w + 4), 0);
+        }
+        rows.row((context, x, y, width, height) -> { }, widgets);
+    }
+
+    private void footer() {
+        int w = Math.min(84, (right - left - 38) / 3);
+        int y = bottom - 28;
+        if (!locked) {
+            addDrawableChild(new Action(left + 9, y, Math.min(120, right - left - 28 - 2 * w),
+                    21, label("reset"), false, false, b -> {
+                        draft = SlabbedConfig.defaults();
+                        redraw(true);
+                    }));
+        }
+        addDrawableChild(new Action(right - 14 - 2 * w, y, w, 21, ScreenTexts.CANCEL, false, false, b -> close()));
+        addDrawableChild(new Action(right - 9 - w, y, w, 21, ScreenTexts.DONE, false, true, b -> save()));
+    }
+
+    private void save() {
+        if (!locked && !draft.equals(SlabbedConfig.get())) {
+            if (!SlabbedConfig.apply(draft)) {
+                saveFailed = true;
+                return;
+            }
+            var server = client.getServer();
+            if (server != null && server.isRemote()) {
+                server.execute(() -> server.getPlayerManager().getPlayerList().forEach(PlacementRulesPayload::send));
+            }
+        }
+        close();
+    }
+
+    private void redraw(boolean preserveScroll) {
+        readingPosition = preserveScroll && rows != null ? rows.getScrollY() : 0;
+        clearAndInit();
+    }
+
+    @Override
+    public void resize(int width, int height) {
+        if (rows != null) readingPosition = rows.getScrollY();
+        super.resize(width, height);
+    }
+
+    @Override
+    public void removed() {
+        if (rows != null) readingPosition = rows.getScrollY();
+    }
+
+    @Override
+    public void close() {
+        if (picking) {
+            picking = false;
+            readingPosition = 0;
+            clearAndInit();
+        } else {
+            client.setScreen(parent);
+        }
+    }
+
+    @Override
+    public boolean keyPressed(KeyInput input) {
+        if (rows != null && (!picking || !(getFocused() instanceof TextFieldWidget)) && rows.scrollKey(input.key())) return true;
+        return super.keyPressed(input);
+    }
+
+    @Override
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        super.renderBackground(context, mouseX, mouseY, delta);
+        context.fill(0, 0, width, height, 0x6506111e);
+        context.fill(left + 3, top + 4, right + 3, bottom + 4, 0x60000000);
+        context.drawTexture(RenderPipelines.GUI_TEXTURED, STONE, left, top, 0, 0, right - left, bottom - top, 16, 16, 16, 16);
+        context.fill(left, top, right, bottom, 0x99476280);
+        context.fillGradient(left + 2, top + 2, right - 2, bottom - 2, 0xfa1b3046, 0xfc0e1c2d);
+        context.fill(left + 2, top + 2, right - 2, top + 38, 0xff213951);
+        context.fill(left + 2, top + 38, right - 2, top + 39, 0xff456681);
+        context.fill(left + 10, top + 38, left + 42, top + 39, GOLD);
+        boolean about = page == Page.ABOUT && !picking;
+        int logoSize = about ? 33 : 26;
+        context.drawTexture(RenderPipelines.GUI_TEXTURED, LOGO, left + 9, top + (about ? 3 : 7), 0, 0, logoSize, logoSize, 512, 512, 512, 512);
+        context.drawTextWithShadow(textRenderer, label("brand").copy().formatted(net.minecraft.util.Formatting.BOLD),
+                left + 45, top + 9, INK);
+        Text subtitle = saveFailed ? label("save_error")
+                : selectionFull ? label("limit") : label(picking ? "exceptions" : about ? "about.by" : "tagline");
+        context.drawTextWithShadow(textRenderer, fit(subtitle, right - left - 54), left + 45, top + 22,
+                saveFailed ? 0xffffb097 : GOLD);
+        if (textRenderer.getWidth(VERSION) + 145 < right - left) {
+            context.drawTextWithShadow(textRenderer, VERSION, right - 12 - textRenderer.getWidth(VERSION),
+                    top + 9, MUTED);
+        }
+        if (!compact && !picking) {
+            context.fill(left + 2, top + 39, left + 113, bottom - 34, 0x52061121);
+            context.fill(left + 113, top + 39, left + 114, bottom - 34, 0xff344c64);
+        }
+        context.fill(left + 2, bottom - 35, right - 2, bottom - 34, 0xff39536c);
+    }
+
+    private void picker() {
+        if (choices == null) choices = inventory();
+        int x = left + 10;
+        int y = top + 43;
+        int w = right - left - 20;
+        int selectedWidth = Math.min(104, w / 3);
+        var mode = new Action(x, y, w - selectedWidth - 5, 21,
+                label(draft.onlySelected() ? "include" : "exclude"), draft.onlySelected(), false, button -> {
+                    draft = draft.withSelection(!draft.onlySelected(), draft.selectedBlocks());
+                    redraw(true);
+                });
+        mode.setTooltip(Tooltip.of(label(locked ? "locked" : draft.onlySelected() ? "include.tip" : "exclude.tip")));
+        mode.active = !locked;
+        addDrawableChild(mode);
+        addDrawableChild(new Action(right - 10 - selectedWidth, y, selectedWidth, 21,
+                label("selected", draft.selectedBlocks().size()), selectedOnly, false, button -> {
+                    selectedOnly = !selectedOnly;
+                    redraw(false);
+                }));
+        var search = new TextFieldWidget(textRenderer, x + 1, y + 26, w - 2, 19, label("search"));
+        search.setMaxLength(128);
+        search.setText(query);
+        search.setPlaceholder(label("search"));
+        search.setChangedListener(value -> {
+            query = value;
+            renderMatches(false);
+        });
+        addDrawableChild(search);
+        setInitialFocus(search);
+        rows = addDrawableChild(new SlabbedRows(client, x, y + 50, w + 2, bottom - y - 90, 29));
+        renderMatches(true);
+
+        if (!locked) {
+            addDrawableChild(new Action(x, bottom - 28, 86, 21, label("clear"), false, false, button -> {
+                draft = draft.withSelection(false, Set.of());
+                selectionFull = false;
+                selectedOnly = false;
+                redraw(false);
+            }));
+        }
+        addDrawableChild(new Action(right - 94, bottom - 28, 84, 21, ScreenTexts.BACK, false, true, button -> close()));
+    }
+
+    private List<BlockChoice> inventory() {
+        return Registries.BLOCK.getIds().stream().sorted().filter(id -> Registries.BLOCK.get(id).asItem() != Items.AIR)
+                .map(id -> {
+                    Block block = Registries.BLOCK.get(id);
+                    String mod = FabricLoader.getInstance().getModContainer(id.getNamespace())
+                            .map(m -> m.getMetadata().getName()).orElse(id.getNamespace());
+                    return choice(id, block, block.getName(), mod);
+                }).toList();
+    }
+
+    private static BlockChoice choice(Identifier id, Block block, Text name, String mod) {
+        return new BlockChoice(id, block, name, mod, (id + " " + name.getString() + " " + mod).toLowerCase(Locale.ROOT));
+    }
+
+    private void renderMatches(boolean restoreScroll) {
+        double scroll = restoreScroll ? readingPosition : 0;
+        rows.reset();
+        String term = query.strip().toLowerCase(Locale.ROOT);
+        var available = new HashSet<Identifier>();
+        for (BlockChoice item : choices) {
+            available.add(item.id());
+            if ((!selectedOnly || draft.selectedBlocks().contains(item.id())) && item.searchable().contains(term)) {
+                blockRow(item);
+            }
+        }
+        for (Identifier id : draft.selectedBlocks().stream().filter(id -> !available.contains(id)).sorted().toList()) {
+            var missing = choice(id, null, Text.literal(id.toString()), label("missing").getString());
+            if (missing.searchable().contains(term)) blockRow(missing);
+        }
+        if (rows.children().isEmpty()) note("none", GOLD);
+        rows.setScrollY(scroll);
+    }
+
+    private void blockRow(BlockChoice item) {
+        int w = rows.getRowWidth();
+        boolean chosen = draft.selectedBlocks().contains(item.id());
+        var row = new Action(0, 0, w, 25, item.name(), chosen, false, b -> {
+            var selected = new HashSet<>(draft.selectedBlocks());
+            if (!selected.remove(item.id())) selected.add(item.id());
+            try {
+                draft = draft.withSelection(draft.onlySelected(), selected);
+                selectionFull = false;
+            } catch (IllegalArgumentException limit) {
+                selectionFull = true;
+            }
+            redraw(true);
+        }) {
+            @Override
+            protected void drawIcon(DrawContext context, int mouseX, int mouseY, float delta) {
+                paint(context, isSelected(), false);
+                int x = getX(), y = getY();
+                if (item.block() != null) context.drawItem(item.block().asItem().getDefaultStack(), x + 5, y + 5);
+                else context.drawTextWithShadow(textRenderer, "?", x + 10, y + 7, GOLD);
+                context.drawTextWithShadow(textRenderer, fit(item.name(), w - 53), x + 28, y + 3, INK);
+                context.drawTextWithShadow(textRenderer, fit(net.minecraft.text.Text.literal(item.modName() + " · " + item.id()), w - 53),
+                        x + 28, y + 14, MUTED);
+                context.drawStrokedRectangle(x + w - 18, y + 7, 11, 11, chosen ? GOLD : MUTED);
+                if (chosen) context.fill(x + w - 15, y + 10, x + w - 10, y + 15, GOLD);
+            }
+        };
+        row.active = !locked;
+        row.setMessage(item.name().copy().append(" · ").append(label(chosen ? "chosen" : "unchosen")));
+        row.setTooltip(Tooltip.of(item.name().copy().append("\n").append(item.id().toString())));
+        rows.row((context, x, y, width, height) -> { }, new SlabbedRows.PlacedWidget(row, 0, 0));
+    }
+
+    private String fit(Text text, int w) {
+        String value = text.getString();
+        if (textRenderer.getWidth(value) <= w) return value;
+        return textRenderer.trimToWidth(value, Math.max(0, w - 9)) + "…";
+    }
+
+    private class Action extends ButtonWidget {
+        private final boolean selected;
+        private final boolean primary;
+
+        Action(int x, int y, int w, int h, net.minecraft.text.Text text, boolean selected, boolean primary, PressAction press) {
+            super(x, y, w, h, text, press, DEFAULT_NARRATION_SUPPLIER);
+            this.selected = selected;
+            this.primary = primary;
+            if (textRenderer.getWidth(text) > w - 8) setTooltip(Tooltip.of(text));
+        }
+
+        protected void paint(DrawContext context, boolean hot, boolean primaryStyle) {
+            int x = getX(), y = getY(), w = getWidth(), h = getHeight();
+            int fill = primaryStyle ? 0xff25668d : selected ? 0xff2c516e : 0xff23394e;
+            context.fill(x, y, x + w, y + h, hot ? 0xff355e7d : fill);
+            context.drawStrokedRectangle(x, y, w, h, hot ? INK : primaryStyle ? SKY : 0xff506983);
+            if (selected) context.fill(x, y + 2, x + 2, y + h - 2, GOLD);
+        }
+
+        @Override
+        protected void drawLabel(net.minecraft.client.font.DrawnTextConsumer text) { }
+
+        @Override
+        protected void drawIcon(DrawContext context, int mouseX, int mouseY, float delta) {
+            paint(context, isSelected(), primary);
+            context.drawCenteredTextWithShadow(textRenderer, fit(getMessage(), getWidth() - 8),
+                    getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2, selected ? GOLD : INK);
+        }
+    }
+
+    private final class SettingCard extends Action {
+        private final String name;
+        private final Art art;
+        private final BooleanSupplier enabled;
+
+        SettingCard(int width, String name, Art art, BooleanSupplier enabled, Runnable change) {
+            super(0, 0, width, 43, label(name), false, false, b -> {
+                change.run();
+                ((SettingCard) b).refreshMessage();
+            });
+            this.name = name;
+            this.art = art;
+            this.enabled = enabled;
+            refreshMessage();
+        }
+
+        private net.minecraft.text.Text value() {
+            return switch (art) {
+                case POT -> label(enabled.getAsBoolean() ? "flush" : "gap");
+                case WATER -> label(enabled.getAsBoolean() ? "above" : "waterlog");
+                default -> enabled.getAsBoolean() ? ScreenTexts.ON : ScreenTexts.OFF;
+            };
+        }
+
+        private net.minecraft.text.Text detail() {
+            return art == Art.MIX && OFFGRID ? label("offgrid")
+                    : label(name + (enabled.getAsBoolean() ? ".on" : ".off"));
+        }
+
+        private void refreshMessage() {
+            net.minecraft.text.Text description = label(name).copy().append("  ").append(value()).append(". ").append(detail());
+            setMessage(description);
+            setTooltip(Tooltip.of(description));
+        }
+
+        @Override
+        protected void drawIcon(DrawContext context, int mouseX, int mouseY, float delta) {
+            paint(context, isSelected() && active, false);
+            int x = getX(), y = getY(), w = getWidth();
+            boolean on = enabled.getAsBoolean();
+            context.fill(x + 4, y + 4, x + 41, y + 39, 0xff14273a);
+            drawArt(context, art, x + 22, y + 20, on);
+            int pillWidth = Math.min(w / 3, Math.max(43, textRenderer.getWidth(value()) + 10));
+            int pillX = x + w - pillWidth - 6;
+            context.fill(pillX, y + 5, pillX + pillWidth, y + 19, on ? 0xff225774 : 0xff354558);
+            context.drawCenteredTextWithShadow(textRenderer, fit(value(), pillWidth - 5), pillX + pillWidth / 2,
+                    y + 8, on ? SKY : INK);
+            if (!active) {
+                context.drawStrokedRectangle(pillX - 9, y + 6, 5, 6, GOLD);
+                context.fill(pillX - 10, y + 9, pillX - 3, y + 15, GOLD);
+            }
+            context.drawTextWithShadow(textRenderer, fit(label(name), pillX - x - (active ? 52 : 63)), x + 46, y + 8, INK);
+            var lines = textRenderer.wrapLines(detail(), w - 53);
+            for (int i = 0; i < Math.min(2, lines.size()); i++) {
+                context.drawText(textRenderer, lines.get(i), x + 46, y + 23 + i * 10, MUTED, false);
+            }
+        }
+    }
+
+    private void drawArt(DrawContext context, Art art, int x, int y, boolean on) {
+        var bottomSlab = Blocks.STONE_SLAB.getDefaultState();
+        var oak = Blocks.OAK_SLAB.getDefaultState();
+        if (art == Art.KEYS || art == Art.BOOK) {
+            var item = art == Art.KEYS ? Items.FEATHER : Items.BOOK;
+            context.drawItem(item.getDefaultStack(), x - 8, y - 8);
+            return;
+        }
+        int floor = y + 12;
+        float scale = art == Art.POT ? 21.0f : art == Art.BLOCK ? 13.0f : 17.0f;
+        if (art == Art.WATER) {
+            if (!on) water(context, x, y + 10);
+            preview.draw(context, oak, x, on ? y + 6 : y + 3, scale);
+            if (on) water(context, x, y - 6);
+            return;
+        }
+        preview.draw(context, bottomSlab, x, floor, scale);
+        switch (art) {
+            case POT -> preview.draw(context, Blocks.FLOWER_POT.getDefaultState(), x, floor - (on ? 9 : 17), scale);
+            case STACK -> preview.draw(context, oak, x, floor - (on ? 8 : 15), scale);
+            case MIX -> {
+                if (on) preview.draw(context, Blocks.PURPUR_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.TOP),
+                        x, floor, scale);
+            }
+            case BLOCK -> preview.draw(context, Blocks.OAK_PLANKS.getDefaultState(), x, floor - (on ? 6 : 12), scale);
+            default -> { }
+        }
+    }
+
+    private static void water(DrawContext context, int x, int y) {
+        for (int i = -5; i <= 5; i++) {
+            int w = (6 - Math.abs(i)) * 2;
+            context.fill(x - w, y + i, x + w + 1, y + i + 1, 0xff67c6ef);
+            if (i > 0) context.fill(x - w, y + i + 5, x + w + 1, y + i + 6, 0xd13982bd);
+        }
+    }
+}
