@@ -1,3 +1,11 @@
+## [0.8.1-alpha+1.21.1-fabric]
+
+See LAW.md.
+
+For Minecraft 1.21.1 on Fabric. Requires Java 21 and Fabric API for Minecraft 1.21.1.
+
+Mixed slab placement now works with the default settings. Crouch and click the open face of a slab with a different slab material to combine both materials in one block. Each combined slab keeps the original slab’s placed height.
+
 ## [0.6.15-alpha+1.21.1-fabric]
 
 See LAW.md.
