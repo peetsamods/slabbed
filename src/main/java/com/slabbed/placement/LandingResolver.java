@@ -3,11 +3,13 @@ package com.slabbed.placement;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.compat.CompatHooks;
 import com.slabbed.compat.CompatSlabSurfaceKind;
+import com.slabbed.config.SlabbedConfig;
 import com.slabbed.util.SlabSupport;
 import com.slabbed.upgrade.WorldUpgradeRuntimePolicy;
 import net.minecraft.block.BedBlock;
 import net.minecraft.block.BlockEntityProvider;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.block.ChainBlock;
 import net.minecraft.block.PowderSnowBlock;
 import net.minecraft.block.SlabBlock;
@@ -19,6 +21,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.BlockView;
+import net.minecraft.world.EmptyBlockView;
 import net.minecraft.world.World;
 
 import java.util.function.Predicate;
@@ -176,6 +179,32 @@ public final class LandingResolver {
                 || CompatHooks.ownsPlacementHeight(state);
     }
 
+    /** Placement preferences affect new seats only. Already stored heights remain authoritative. */
+    public static boolean keepGridHeight(BlockView world, BlockState support, boolean restsAboveSupport, BlockState placed) {
+        if (compatOwnsFinalState(placed)) return false;
+        boolean slab = placed.getBlock() instanceof SlabBlock && placed.contains(SlabBlock.TYPE);
+        if (slab && placed.get(SlabBlock.TYPE) == SlabType.DOUBLE) return false;
+        SlabbedConfig rules = SlabbedConfig.effective(world);
+        if (!rules.adjusts(placed)) return true;
+        if (!restsAboveSupport || !SlabSupport.isSupportingSlab(support)) return false;
+        if (slab) return !rules.automaticSlabStacking();
+        return !rules.lowerFullBlocks() && placed.isFullCube(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+    }
+
+    /** Keep the vanilla gap only when a new flower pot actually seats on the block below. */
+    public static double potSeatAdjustedDy(BlockView world, BlockPos target, BlockState placed, double dy) {
+        if (world == null || !placed.isOf(Blocks.FLOWER_POT) || !Double.isFinite(dy)) return dy;
+        SlabbedConfig rules = SlabbedConfig.effective(world);
+        if (!rules.adjusts(placed) || rules.potSeat() != SlabbedConfig.PotSeat.VANILLA_FLOAT) return dy;
+        BlockPos below = target.down();
+        BlockState support = world.getBlockState(below);
+        if (support.isAir()) return dy;
+        boolean modern = SlabAnchorAttachment.isModernPlacement(world, below);
+        double plane = ownerTopPlaneOffset(modern, support);
+        double flushDy = visibleOwnerDy(world, below, support) + plane - 1.0d;
+        return Math.abs(dy - flushDy) <= 1.0e-9d ? dy + 1.0d - plane : dy;
+    }
+
     /**
      * Resolves the landing height from the frozen root aim, for the cell vanilla actually filled.
      *
@@ -221,6 +250,10 @@ public final class LandingResolver {
         // landing is the owner's own height — the plane formulas below would answer a whole cell
         // above (they describe a block resting ON the owner, which a replacement never is).
         if (aim.replacementSameCell() && aim.ownerPos().equals(actualTarget)) {
+            if (world != null && !finalState.isOf(aim.ownerState().getBlock())
+                    && keepGridHeight(world, world.getBlockState(actualTarget.down()), true, finalState)) {
+                return new PlacementResolution(actualTarget, 0.0d, false);
+            }
             return new PlacementResolution(actualTarget, aim.ownerVisibleDy(), true);
         }
 
@@ -241,6 +274,9 @@ public final class LandingResolver {
         // top-plane landing, not the side formula (which would sink it by the climbed distance).
         boolean stackedAboveOwner = insideOwnerColumn && actualTarget.getY() > aim.ownerPos().getY();
 
+        if (keepGridHeight(world, aim.ownerState(), stackedAboveOwner, finalState)) {
+            return new PlacementResolution(actualTarget, 0.0d, false);
+        }
         double landingDy;
         if (stackedAboveOwner) {
             // Any target above the owner in its own column rests on the owner's VISIBLE top plane: the

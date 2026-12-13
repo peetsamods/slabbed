@@ -845,6 +845,11 @@ public final class SlabAnchorAttachment {
         // different cells whose facts already exist, or fact-less scenery that must keep reading
         // exactly as it is drawn.
         double dy = SlabSupport.getUnstoredYOffset(world, pos, state);
+        if (com.slabbed.placement.LandingResolver.keepGridHeight(world, world.getBlockState(pos.down()), true, state)) {
+            dy = 0.0d;
+        } else {
+            dy = com.slabbed.placement.LandingResolver.potSeatAdjustedDy(world, pos, state, dy);
+        }
         // Only STRUCTURAL pieces (ordinary full blocks and slabs) freeze. Decorative followers
         // (lanterns, torches, hangers, signs, the crafting-table/BE "objects", …) must stay fully
         // GEOMETRIC so they always track their support's current surface — exactly the anchor

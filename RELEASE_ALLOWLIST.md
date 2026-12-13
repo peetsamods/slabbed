@@ -90,6 +90,8 @@ exclusion can leave a manifest advertising a class the archive no longer has. Th
 | --- | --- |
 | `com/slabbed/Slabbed` | Mod entrypoint (`fabric.mod.json` `main`). |
 | `com/slabbed/client/SlabbedClient` | Client entrypoint (`fabric.mod.json` `client`). |
+| `com/slabbed/config/SlabbedConfig` | Saves placement preferences separately from the heights recorded under LAW.md. |
+| `com/slabbed/network/PlacementRulesPayload` | Sends a snapshot to clients that register the placement settings channel. |
 
 ### Core feature code (package-level; homogeneous)
 
@@ -151,6 +153,7 @@ before this line's behaviour work closes — see the note beneath the table.
 | `com/slabbed/mixin/SlabSupportStateMixin` | Slab support state. |
 | `com/slabbed/mixin/BlockCollisionDepthWindowMixin` | Discovers stored collision owners through the supported depth. |
 | `com/slabbed/mixin/BoatItemOffsetRaycastMixin` | Lets boat item use target stored visible block surfaces while preserving nearer vanilla block and fluid hits. |
+| `com/slabbed/mixin/BucketVisibleTargetMixin` | Aligns bucket targeting with visible slab heights and applies the water placement preference. |
 | `com/slabbed/mixin/ItemFramePhysicalOffsetMixin` | Saves and synchronizes frame height so the physical body and rendered position agree. |
 | `com/slabbed/mixin/PaintingRememberedSeatMixin` | A painting remembers the drawn face it was hung on: seat minted once, synced, saved, physical (maintainer ruling, 2026-09-13). |
 | `com/slabbed/mixin/HangingSurvivalOnGridMixin` | A seated painting judges attachment on the grid cells behind it, not its seated box. |

@@ -1,6 +1,10 @@
 package com.slabbed.client;
 
 import com.slabbed.Slabbed;
+import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.PlacementRulesPayload;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import com.slabbed.util.RuntimeDiagnostics;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
@@ -18,6 +22,17 @@ public final class SlabbedClient implements ClientModInitializer {
         LegacyCaptureClientPolicy.init();
         SlabAnchorClientSync.init();
         PlacementDyPredictionClient.init();
+        ClientPlayConnectionEvents.INIT.register((handler, client) ->
+                SlabbedConfig.setRemote(client.getServer() == null ? SlabbedConfig.defaults() : null, false));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SlabbedConfig.setRemote(null, false));
+        ClientPlayNetworking.registerGlobalReceiver(PlacementRulesPayload.CHANNEL, (client, handler, buffer, sender) -> {
+            SlabbedConfig rules = PlacementRulesPayload.read(buffer).rules();
+            client.execute(() -> {
+                if (client.getServer() == null && client.getNetworkHandler() == handler) {
+                    SlabbedConfig.setRemote(rules, true);
+                }
+            });
+        });
         RuntimeDiagnostics.initBsFbLiveTraceClient();
         initGapFillerOverlay();
         initTargetDyOverlay();
