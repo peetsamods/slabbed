@@ -5,6 +5,7 @@ import com.slabbed.util.SlabSupport;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.enums.SlabType;
@@ -29,6 +30,8 @@ public final class HarnessBootClientGameTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext ctx) {
         BlockPos slab = new BlockPos(0, 200, 0);
         BlockPos torch = slab.up();
+        boolean betterBlockEntities = FabricLoader.getInstance().isModLoaded("betterblockentities");
+        BlockPos chest = slab.add(1, 1, -1);
         try (TestSingleplayerContext game = ctx.worldBuilder().setUseConsistentSettings(true).create()) {
             game.getClientWorld().waitForChunksRender();
             game.getServer().runOnServer(server -> {
@@ -42,6 +45,11 @@ public final class HarnessBootClientGameTest implements FabricClientGameTest {
                         Block.NOTIFY_LISTENERS);
                 w.setBlockState(torch, Blocks.TORCH.getDefaultState(), Block.NOTIFY_LISTENERS);
                 SlabPlacementDyAttachment.record(w, torch, -0.5);
+                if (betterBlockEntities) {
+                    w.setBlockState(chest.down(), Blocks.STONE_SLAB.getDefaultState(), Block.NOTIFY_LISTENERS);
+                    w.setBlockState(chest, Blocks.CHEST.getDefaultState(), Block.NOTIFY_LISTENERS);
+                    SlabPlacementDyAttachment.record(w, chest, -0.5);
+                }
             });
             for (int i = 0; i < 40; i++) ctx.waitTick();
             game.getClientWorld().waitForChunksRender();
@@ -85,6 +93,12 @@ public final class HarnessBootClientGameTest implements FabricClientGameTest {
                 }
             });
             ctx.takeScreenshot("harness-boot");
+            if (betterBlockEntities) {
+                ctx.waitFor(client -> client.world != null && client.world.getBlockState(chest).isOf(Blocks.CHEST)
+                        && SlabPlacementDyAttachment.storedDy(client.world, chest) == -0.5, 400);
+                game.getClientWorld().waitForChunksRender();
+                ctx.takeScreenshot("harness-lowered-chest");
+            }
             LOGGER.info("HARNESS_BOOT | PASS | lowered torch dy={} crosshair pick={}", dy[0], pick[0]);
         }
     }
