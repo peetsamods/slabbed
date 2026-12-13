@@ -205,6 +205,36 @@ com/slabbed/mixin/BaseRailBlockSlopeShapeMixin.class
 com/slabbed/mixin/LoweredRailSupportNeighborMixin.class
 com/slabbed/mixin/PoweredRailVisualSignalMixin.class
 com/slabbed/mixin/RedstoneWireBlockVisualStepMixin.class
+assets/slabbed/icon.png
+com/slabbed/client/IssueReport$ClientMod.class
+com/slabbed/client/IssueReport$Kind.class
+com/slabbed/client/IssueReport$ModList.class
+com/slabbed/client/IssueReport$Topic.class
+com/slabbed/client/IssueReport$WorldType.class
+com/slabbed/client/IssueReport.class
+com/slabbed/client/IssueReportClient$MenuEntryPositioner.class
+com/slabbed/client/IssueReportClient$PendingRequest.class
+com/slabbed/client/IssueReportClient.class
+com/slabbed/client/IssueReportPlacement$Box.class
+com/slabbed/client/IssueReportPlacement.class
+com/slabbed/client/IssueReportPreferences.class
+com/slabbed/client/IssueReportScreen$1.class
+com/slabbed/client/IssueReportScreen.class
+com/slabbed/client/IssueReportSession$Browser.class
+com/slabbed/client/IssueReportSession$State.class
+com/slabbed/client/IssueReportSession.class
+com/slabbed/client/SlabPreview.class
+com/slabbed/client/SlabbedRows$Contents.class
+com/slabbed/client/SlabbedRows$PlacedWidget.class
+com/slabbed/client/SlabbedRows$Row.class
+com/slabbed/client/SlabbedRows.class
+com/slabbed/client/SlabbedSettingsScreen$1.class
+com/slabbed/client/SlabbedSettingsScreen$Action.class
+com/slabbed/client/SlabbedSettingsScreen$Art.class
+com/slabbed/client/SlabbedSettingsScreen$BlockChoice.class
+com/slabbed/client/SlabbedSettingsScreen$Page.class
+com/slabbed/client/SlabbedSettingsScreen$SettingCard.class
+com/slabbed/client/SlabbedSettingsScreen.class
 ```
 <!-- release-allowlist:runtime:end -->
 
@@ -355,5 +385,15 @@ com/slabbed/mixin/BaseRailBlockSlopeShapeMixin.java
 com/slabbed/mixin/LoweredRailSupportNeighborMixin.java
 com/slabbed/mixin/PoweredRailVisualSignalMixin.java
 com/slabbed/mixin/RedstoneWireBlockVisualStepMixin.java
+assets/slabbed/icon.png
+com/slabbed/client/IssueReport.java
+com/slabbed/client/IssueReportClient.java
+com/slabbed/client/IssueReportPlacement.java
+com/slabbed/client/IssueReportPreferences.java
+com/slabbed/client/IssueReportScreen.java
+com/slabbed/client/IssueReportSession.java
+com/slabbed/client/SlabPreview.java
+com/slabbed/client/SlabbedRows.java
+com/slabbed/client/SlabbedSettingsScreen.java
 ```
 <!-- release-allowlist:sources:end -->
