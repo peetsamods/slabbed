@@ -1,3 +1,16 @@
+## [0.7.5-alpha+26.2-26.3]
+
+See LAW.md.
+
+For Fabric on Minecraft 26.2 and 26.3. Requires Fabric API and Java 25.
+
+### FIXED
+
+- New item frames and glow item frames sit flush on bottom slabs and hang directly under top slabs. Their clickable area moves with them, including after you reopen the world. [#97](https://github.com/peetsamods/slabbed/issues/97) and [#127](https://github.com/peetsamods/slabbed/issues/127)
+- The game checks for a second frame at the same visible spot, including on lowered slabs.
+
+Frames that already have a saved position keep it. To move an old floating frame onto the slab, take it down and place it again.
+
 ## [0.7.4-alpha+26.2-26.3]
 
 See LAW.md.
