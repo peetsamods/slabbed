@@ -358,6 +358,12 @@ public abstract class BlockItemPlacementIntentMixin {
             double dy = resolution == null
                     ? SlabSupport.getUnstoredYOffset(world, primary, finalState)
                     : resolution.landingDy();
+            if (resolution == null && LandingResolver.keepGridHeight(world, world.getBlockState(primary.down()),
+                    frame.actualContext.getSide() == Direction.UP, finalState)) {
+                dy = 0.0d;
+            } else {
+                dy = LandingResolver.potSeatAdjustedDy(world, primary, finalState, dy);
+            }
             if (!Double.isFinite(dy)) {
                 frame.pending = new PendingCapture(Map.of());
                 return;

@@ -90,6 +90,9 @@ exclusion can leave a manifest advertising a class the archive no longer has. Th
 | --- | --- |
 | `com/slabbed/Slabbed` | Mod entrypoint (`fabric.mod.json` `main`). |
 | `com/slabbed/client/SlabbedClient` | Client entrypoint (`fabric.mod.json` `client`). |
+| `com/slabbed/config/SlabbedConfig` | Stores placement preferences separately from recorded block heights (LAW.md). |
+| `com/slabbed/network/PlacementRulesPayload` | Sends the server placement preferences to a client that supports the packet. |
+| `com/slabbed/network/SlabStackingSettingPayload` | Fallback packet for clients supporting only the stacking setting. |
 
 ### Core feature code (package-level; homogeneous)
 

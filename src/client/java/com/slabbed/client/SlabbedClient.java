@@ -1,6 +1,11 @@
 package com.slabbed.client;
 
 import com.slabbed.Slabbed;
+import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.PlacementRulesPayload;
+import com.slabbed.network.SlabStackingSettingPayload;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import com.slabbed.util.RuntimeDiagnostics;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
@@ -17,6 +22,17 @@ public final class SlabbedClient implements ClientModInitializer {
         SlabbedModelLoadingPlugin.init();
         SlabAnchorClientSync.init();
         PlacementDyPredictionClient.init();
+        ClientPlayConnectionEvents.INIT.register((handler, client) ->
+                SlabbedConfig.setRemote(client.getServer() == null ? SlabbedConfig.defaults() : null, false));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SlabbedConfig.setRemote(null, false));
+        ClientPlayNetworking.registerGlobalReceiver(PlacementRulesPayload.TYPE, (payload, context) -> {
+            if (context.client().getServer() == null) SlabbedConfig.setRemote(payload.rules(), true);
+        });
+        ClientPlayNetworking.registerGlobalReceiver(SlabStackingSettingPayload.TYPE, (payload, context) -> {
+            if (context.client().getServer() == null) {
+                SlabbedConfig.setRemote(SlabbedConfig.defaults().withAutomaticSlabStacking(payload.enabled()), false);
+            }
+        });
         RuntimeDiagnostics.initBsFbLiveTraceClient();
         initGapFillerOverlay();
         initTargetDyOverlay();

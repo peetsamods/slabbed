@@ -25,6 +25,8 @@
       "com.slabbed.test.ParticleDisplayClientProbe"
     ],
     "fabric-gametest": [
+      "com.slabbed.config.SlabbedConfigFileTest",
+      "com.slabbed.test.SlabStackingOptionTest",
       "com.slabbed.test.Mc1211GoblinRouteCanaryGameTest",
       "com.slabbed.test.SlabbedLabFixtureTest",
       "com.slabbed.test.ChainSurvivalReproTest",
