@@ -38,6 +38,12 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
 
     @Override
     public void runTest(ClientGameTestContext ctx) {
+        String role = System.getProperty("slabbed.loopbackRole");
+        if (role != null) {
+            verifyLoopback(ctx, role);
+            Slabbed.LOGGER.info(CLIENT_GAMETEST_PASS);
+            return;
+        }
         SlabbedConfig restore = SlabbedConfig.setActiveForTesting(
                 SlabbedConfig.withPotSeat(SlabbedConfig.PotSeat.FLUSH));
         try {
@@ -148,6 +154,9 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                 }
             });
             verifyReopen(ctx);
+else {
+                Slabbed.LOGGER.info("Dedicated server joins require EULA acceptance in this test run directory");
+            }
             Slabbed.LOGGER.info(CLIENT_GAMETEST_PASS);
         } finally {
             SlabbedConfig.setActiveForTesting(restore);
@@ -298,6 +307,136 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                 }
             });
         }
+    }
+
+    private static SlabbedConfig firstRules() {
+        return SlabbedConfig.defaults().withAutomaticSlabStacking(false).withSelection(true,
+                java.util.Set.of(net.minecraft.resources.Identifier.parse("minecraft:oak_slab"),
+                        net.minecraft.resources.Identifier.parse("unavailable:slab")));
+    }
+
+    private static SlabbedConfig secondRules() {
+        return SlabbedConfig.defaults().withMixing(false).withPourAbove(false);
+    }
+
+    private static void verifyLoopback(ClientGameTestContext ctx, String role) {
+        Path proof = Path.of(System.getProperty("slabbed.loopbackProofDir"));
+        Path run = FabricLoader.getInstance().getGameDir();
+        if (!run.getFileName().toString().equals("settings-loopback-" + role)) {
+            throw new AssertionError("Loopback proof must run in its own disposable game folder");
+        }
+        try {
+            int port = Integer.parseInt(Files.readString(proof.resolve("port")).strip());
+            if (role.equals("host")) verifyLoopbackHost(ctx, proof, port);
+            else if (role.equals("guest")) verifyLoopbackGuest(ctx, proof, port);
+            else throw new AssertionError("Unknown loopback proof role");
+        } catch (java.io.IOException failure) {
+            throw new AssertionError("Could not coordinate loopback proof", failure);
+        }
+    }
+
+    private static void verifyLoopbackHost(ClientGameTestContext ctx, Path proof, int port) throws java.io.IOException {
+        SlabbedConfig restore = SlabbedConfig.get();
+        try (var world = ctx.worldBuilder().setUseConsistentSettings(true).create()) {
+            world.getClientLevel().waitForChunksDownload();
+            ctx.runOnClient(client -> client.options.pauseOnLostFocus = false);
+            world.getServer().runOnServer(server -> {
+                SlabbedConfig.setActiveForTesting(firstRules());
+                // The fixture accepts only local connections with a generated test profile.
+                server.setUsesAuthentication(false);
+                try {
+                    server.getConnection().startTcpServerListener(java.net.InetAddress.getByName("127.0.0.1"), port);
+                } catch (java.io.IOException failure) {
+                    throw new AssertionError("Could not open the isolated loopback listener", failure);
+                }
+            });
+            Files.writeString(proof.resolve("ready"), "ready");
+            ctx.waitFor(client -> Files.isRegularFile(proof.resolve("peer-initial")), 1200);
+            world.getServer().runOnServer(server -> {
+                var peer = server.getPlayerList().getPlayerByName("SlabbedProofPeer");
+                if (peer == null) throw new AssertionError("The remote test client did not join");
+                placeLoopbackSlab(server, peer, 0.0d);
+                SlabbedConfig.setActiveForTesting(secondRules());
+                com.slabbed.network.PlacementRulesPayload.send(peer);
+            });
+            ctx.waitFor(client -> Files.isRegularFile(proof.resolve("peer-updated")), 600);
+            world.getServer().runOnServer(server -> {
+                var peer = server.getPlayerList().getPlayerByName("SlabbedProofPeer");
+                if (peer == null) throw new AssertionError("The peer disconnected before the second placement");
+                placeLoopbackSlab(server, peer, -0.5d);
+            });
+            Files.writeString(proof.resolve("host-placed"), "verified");
+            ctx.waitFor(client -> Files.isRegularFile(proof.resolve("peer-disconnected")), 600);
+            Slabbed.LOGGER.info("Placement loopback host verified both stacking results");
+        } finally {
+            SlabbedConfig.setActiveForTesting(restore);
+        }
+    }
+
+    private static void placeLoopbackSlab(net.minecraft.server.MinecraftServer server,
+            net.minecraft.server.level.ServerPlayer peer, double expected) {
+        var level = server.overworld();
+        BlockPos support = peer.blockPosition().above(expected == 0.0d ? 4 : 7);
+        level.setBlockAndUpdate(support, Blocks.STONE_SLAB.defaultBlockState());
+        var stack = new ItemStack(Items.OAK_SLAB);
+        peer.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        var hit = new BlockHitResult(Vec3.atCenterOf(support), Direction.UP, support, false);
+        if (!stack.useOn(new UseOnContext(peer, InteractionHand.MAIN_HAND, hit)).consumesAction()
+                || SlabAnchorAttachment.storedPlacementDy(level, support.above()) != expected) {
+            throw new AssertionError("Loopback server did not place with the active stacking rule");
+        }
+    }
+
+    private static void verifyLoopbackGuest(ClientGameTestContext ctx, Path proof, int port) throws java.io.IOException {
+        var local = SlabbedConfig.get();
+        ctx.waitFor(client -> Files.isRegularFile(proof.resolve("ready")), 1200);
+        ctx.runOnClient(client -> {
+            var endpoint = "127.0.0.1:" + port;
+            var data = new net.minecraft.client.multiplayer.ServerData("Slabbed loopback proof",
+                    endpoint, net.minecraft.client.multiplayer.ServerData.Type.OTHER);
+            net.minecraft.client.gui.screens.ConnectScreen.startConnecting(
+                    new net.minecraft.client.gui.screens.TitleScreen(), client,
+                    net.minecraft.client.multiplayer.resolver.ServerAddress.parseString(endpoint), data, false, null);
+        });
+        ctx.waitFor(client -> client.level != null && SlabbedConfig.receivedServerRules()
+                && SlabbedConfig.effective(client.level).equals(firstRules()), 600);
+        ctx.runOnClient(client -> {
+            if (client.hasSingleplayerServer() || !SlabbedConfig.get().equals(local)) {
+                throw new AssertionError("The guest must be remote and keep its local settings");
+            }
+            client.setScreenAndShow(new SlabbedSettingsScreen());
+            if (button(client, "slabbed.settings.stacking").active) throw new AssertionError("Server rule is editable");
+            if (!button(client, "slabbed.settings.stacking").getMessage().getString().contains(
+                    net.minecraft.network.chat.CommonComponents.OPTION_OFF.getString())) {
+                throw new AssertionError("Settings did not display the first server rule");
+            }
+        });
+        ctx.waitTicks(3);
+        ctx.takeScreenshot("settings-loopback-locked");
+        Files.writeString(proof.resolve("peer-initial"), "verified");
+        ctx.waitFor(client -> client.level != null && SlabbedConfig.effective(client.level).equals(secondRules()), 600);
+        ctx.waitTicks(3);
+        ctx.runOnClient(client -> {
+            if (button(client, "slabbed.settings.stacking").active
+                    || !button(client, "slabbed.settings.stacking").getMessage().getString().contains(
+                        net.minecraft.network.chat.CommonComponents.OPTION_ON.getString())) {
+                throw new AssertionError("The open settings screen failed to refresh its locked rules");
+            }
+            press(button(client, "slabbed.settings.controls"));
+            if (!button(client, "slabbed.settings.pause").active) {
+                throw new AssertionError("Personal preference was locked by server rules");
+            }
+            press(button(client, "gui.done"));
+        });
+        Files.writeString(proof.resolve("peer-updated"), "verified");
+        ctx.waitFor(client -> Files.isRegularFile(proof.resolve("host-placed")), 600);
+        ctx.runOnClient(client -> client.disconnectFromWorld(
+                net.minecraft.client.multiplayer.ClientLevel.DEFAULT_QUIT_MESSAGE));
+        ctx.waitFor(client -> client.level == null && !SlabbedConfig.receivedServerRules(), 200);
+        if (!local.equals(SlabbedConfig.get())) throw new AssertionError("Server rules changed the local config");
+        ctx.runOnClient(client -> client.setScreen(new net.minecraft.client.gui.screens.TitleScreen()));
+        Files.writeString(proof.resolve("peer-disconnected"), "verified");
+        Slabbed.LOGGER.info("Placement loopback guest verified locked rules, live updates and disconnect");
     }
 
     private static SlabbedSettingsScreen requireScreen(Minecraft client) {

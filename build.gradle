@@ -15,6 +15,10 @@ loom {
 fabricApi {
     configureTests {
         createSourceSet = true
+        String loopbackRole = System.getProperty("slabbed.loopbackRole")
+        if (loopbackRole != null) {
+            username.set(loopbackRole == "host" ? "SlabbedProofHost" : "SlabbedProofPeer")
+        }
     }
 }
 
