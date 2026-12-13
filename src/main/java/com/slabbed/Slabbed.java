@@ -20,6 +20,12 @@ public class Slabbed implements ModInitializer {
     public void onInitialize() {
         LOGGER.info("Slabbed initialized");
         SlabbedConfig.init();
+        PayloadTypeRegistry.playC2S().register(com.slabbed.network.ManualDyAdjustPayload.TYPE,
+                com.slabbed.network.ManualDyAdjustPayload.CODEC);
+        com.slabbed.network.ManualDyAdjustServer.registerReceiver();
+        ServerPlayConnectionEvents.DISCONNECT.register(
+                (handler, server) -> com.slabbed.network.ManualDyAdjustServer.clearPlayer(handler.player));
+        com.slabbed.mixed.MixedSlabs.register();
         PayloadTypeRegistry.playS2C().register(SlabStackingSettingPayload.TYPE, SlabStackingSettingPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(PlacementRulesPayload.TYPE, PlacementRulesPayload.CODEC);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> PlacementRulesPayload.send(handler.player));

@@ -80,6 +80,10 @@ public final class OffsetBlockStateModel extends WrapperBakedModel implements Fa
         super(wrapped);
     }
 
+    BakedModel unshiftedModel() {
+        return wrapped;
+    }
+
     public BakedModel wrapped() {
         return wrapped;
     }

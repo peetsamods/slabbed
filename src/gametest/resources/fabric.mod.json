@@ -17,6 +17,7 @@
     ],
     "client": [
       "com.slabbed.test.AttachmentRemeshProbe",
+      "com.slabbed.test.MixedSlabClientProbe",
       "com.slabbed.test.ExtendedDepthClientProbe",
       "com.slabbed.test.Mc1211GoblinRouteClientEntrypoint",
       "com.slabbed.test.KeepOnlyReopenProbe"
@@ -43,6 +44,8 @@
       "com.slabbed.config.SlabbedConfigFileTest",
       "com.slabbed.test.SlabStackingOptionTest",
       "com.slabbed.test.UpperSlabWaterPlacementTest",
+      "com.slabbed.test.MixedSlabPlacementTest",
+      "com.slabbed.test.ManualDyAdjustLawTest",
       "com.slabbed.test.LandingRuleLawTest",
       "com.slabbed.test.PlacementCaptureBoundaryGameTest",
       "com.slabbed.test.SameCellDoubleUpgradeKeepsLegacySeatTest",

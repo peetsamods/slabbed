@@ -8,6 +8,7 @@ import com.slabbed.anchor.C3TestPhaseTrace;
 import com.slabbed.anchor.PlacementDyOverlay;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.compat.CompatHooks;
+import com.slabbed.mixed.MixedSlabs;
 import com.slabbed.placement.ConnectorPlacementSettle;
 import com.slabbed.placement.LandingResolver;
 import com.slabbed.util.SlabSupport;
@@ -143,6 +144,8 @@ public abstract class BlockItemPlacementIntentMixin {
     ) {
         int depth = C3_USE_ON_DEPTH.get();
         if (depth == 0) {
+            ActionResult mixed = MixedSlabs.tryCombine((BlockItem) (Object) this, context);
+            if (mixed != ActionResult.PASS) return mixed;
             C3_ROOT_AIM.set(LandingResolver.captureAim(context));
         }
         C3_USE_ON_DEPTH.set(depth + 1);
