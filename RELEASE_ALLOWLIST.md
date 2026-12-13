@@ -17,6 +17,8 @@ META-INF/MANIFEST.MF
 META-INF/mods.toml
 assets/
 assets/slabbed/
+assets/slabbed/blockstates/
+assets/slabbed/blockstates/mixed_slab.json
 assets/slabbed/lang/
 assets/slabbed/lang/en_us.json
 assets/slabbed/models/
@@ -55,6 +57,7 @@ com/slabbed/anchor/SlabbedConsentStore.class
 com/slabbed/client/
 com/slabbed/client/ClientDy.class
 com/slabbed/client/DeepDyConsentClientSync.class
+com/slabbed/client/ManualDyKeybind.class
 com/slabbed/client/SlabAnchorClientSync$AttachmentSnapshotKey.class
 com/slabbed/client/SlabAnchorClientSync.class
 com/slabbed/client/SlabPlacementHeightClientSync$RenderSnapshotState.class
@@ -64,6 +67,7 @@ com/slabbed/client/SlabbedClientFlags.class
 com/slabbed/client/SlabbedModelLoadingPlugin.class
 com/slabbed/client/model/
 com/slabbed/client/model/ChainCeilingGeometry.class
+com/slabbed/client/model/MixedSlabModel.class
 com/slabbed/client/model/OffsetBlockStateModel$FullMeshBoundsSample.class
 com/slabbed/client/model/OffsetBlockStateModel$MeshBounds.class
 com/slabbed/client/model/OffsetBlockStateModel$ModelDyOwnerSample.class
@@ -86,6 +90,12 @@ com/slabbed/config/
 com/slabbed/config/PlacementPreferences.class
 com/slabbed/config/SlabbedConfig$PotSeat.class
 com/slabbed/config/SlabbedConfig.class
+com/slabbed/mixed/
+com/slabbed/mixed/MixedSlabBlock.class
+com/slabbed/mixed/MixedSlabEntity$Materials.class
+com/slabbed/mixed/MixedSlabEntity$Placement.class
+com/slabbed/mixed/MixedSlabEntity.class
+com/slabbed/mixed/MixedSlabs.class
 com/slabbed/mixin/
 com/slabbed/mixin/AbstractArrowOffsetClipMixin.class
 com/slabbed/mixin/BaseRailBlockSlopeShapeMixin.class
@@ -142,7 +152,11 @@ com/slabbed/mixin/client/PaintingDrawnFaceRenderMixin.class
 com/slabbed/mixin/torch/
 com/slabbed/mixin/torch/TorchBlockMixin.class
 com/slabbed/network/
+com/slabbed/network/ManualHeightAdjustment$Result.class
+com/slabbed/network/ManualHeightAdjustment.class
 com/slabbed/network/PlacementRulesPayload.class
+com/slabbed/placement/
+com/slabbed/placement/ConnectorPlacementSettle.class
 com/slabbed/util/
 com/slabbed/util/BuildStamp.class
 com/slabbed/util/HangingSeatDyHolder.class
@@ -198,6 +212,8 @@ META-INF/jarjar/mixinextras-forge-0.5.5.jar
 META-INF/mods.toml
 assets/
 assets/slabbed/
+assets/slabbed/blockstates/
+assets/slabbed/blockstates/mixed_slab.json
 assets/slabbed/lang/
 assets/slabbed/lang/en_us.json
 assets/slabbed/models/
@@ -236,6 +252,7 @@ com/slabbed/anchor/SlabbedConsentStore.class
 com/slabbed/client/
 com/slabbed/client/ClientDy.class
 com/slabbed/client/DeepDyConsentClientSync.class
+com/slabbed/client/ManualDyKeybind.class
 com/slabbed/client/SlabAnchorClientSync$AttachmentSnapshotKey.class
 com/slabbed/client/SlabAnchorClientSync.class
 com/slabbed/client/SlabPlacementHeightClientSync$RenderSnapshotState.class
@@ -245,6 +262,7 @@ com/slabbed/client/SlabbedClientFlags.class
 com/slabbed/client/SlabbedModelLoadingPlugin.class
 com/slabbed/client/model/
 com/slabbed/client/model/ChainCeilingGeometry.class
+com/slabbed/client/model/MixedSlabModel.class
 com/slabbed/client/model/OffsetBlockStateModel$FullMeshBoundsSample.class
 com/slabbed/client/model/OffsetBlockStateModel$MeshBounds.class
 com/slabbed/client/model/OffsetBlockStateModel$ModelDyOwnerSample.class
@@ -267,6 +285,12 @@ com/slabbed/config/
 com/slabbed/config/PlacementPreferences.class
 com/slabbed/config/SlabbedConfig$PotSeat.class
 com/slabbed/config/SlabbedConfig.class
+com/slabbed/mixed/
+com/slabbed/mixed/MixedSlabBlock.class
+com/slabbed/mixed/MixedSlabEntity$Materials.class
+com/slabbed/mixed/MixedSlabEntity$Placement.class
+com/slabbed/mixed/MixedSlabEntity.class
+com/slabbed/mixed/MixedSlabs.class
 com/slabbed/mixin/
 com/slabbed/mixin/AbstractArrowOffsetClipMixin.class
 com/slabbed/mixin/BaseRailBlockSlopeShapeMixin.class
@@ -323,7 +347,11 @@ com/slabbed/mixin/client/PaintingDrawnFaceRenderMixin.class
 com/slabbed/mixin/torch/
 com/slabbed/mixin/torch/TorchBlockMixin.class
 com/slabbed/network/
+com/slabbed/network/ManualHeightAdjustment$Result.class
+com/slabbed/network/ManualHeightAdjustment.class
 com/slabbed/network/PlacementRulesPayload.class
+com/slabbed/placement/
+com/slabbed/placement/ConnectorPlacementSettle.class
 com/slabbed/util/
 com/slabbed/util/BuildStamp.class
 com/slabbed/util/HangingSeatDyHolder.class
@@ -375,6 +403,8 @@ META-INF/MANIFEST.MF
 META-INF/mods.toml
 assets/
 assets/slabbed/
+assets/slabbed/blockstates/
+assets/slabbed/blockstates/mixed_slab.json
 assets/slabbed/lang/
 assets/slabbed/lang/en_us.json
 assets/slabbed/models/
@@ -397,6 +427,7 @@ com/slabbed/anchor/SlabbedConsentStore.java
 com/slabbed/client/
 com/slabbed/client/ClientDy.java
 com/slabbed/client/DeepDyConsentClientSync.java
+com/slabbed/client/ManualDyKeybind.java
 com/slabbed/client/SlabAnchorClientSync.java
 com/slabbed/client/SlabPlacementHeightClientSync.java
 com/slabbed/client/SlabbedClient.java
@@ -404,6 +435,7 @@ com/slabbed/client/SlabbedClientFlags.java
 com/slabbed/client/SlabbedModelLoadingPlugin.java
 com/slabbed/client/model/
 com/slabbed/client/model/ChainCeilingGeometry.java
+com/slabbed/client/model/MixedSlabModel.java
 com/slabbed/client/model/OffsetBlockStateModel.java
 com/slabbed/client/model/RailSlopeGeometry.java
 com/slabbed/client/runtime/
@@ -419,6 +451,10 @@ com/slabbed/config/PlacementPreferences.java
 com/slabbed/config/SlabbedConfig.java
 com/slabbed/init/
 com/slabbed/init/.gitkeep
+com/slabbed/mixed/
+com/slabbed/mixed/MixedSlabBlock.java
+com/slabbed/mixed/MixedSlabEntity.java
+com/slabbed/mixed/MixedSlabs.java
 com/slabbed/mixin/
 com/slabbed/mixin/.gitkeep
 com/slabbed/mixin/AbstractArrowOffsetClipMixin.java
@@ -466,7 +502,10 @@ com/slabbed/mixin/client/PaintingDrawnFaceRenderMixin.java
 com/slabbed/mixin/torch/
 com/slabbed/mixin/torch/TorchBlockMixin.java
 com/slabbed/network/
+com/slabbed/network/ManualHeightAdjustment.java
 com/slabbed/network/PlacementRulesPayload.java
+com/slabbed/placement/
+com/slabbed/placement/ConnectorPlacementSettle.java
 com/slabbed/util/
 com/slabbed/util/BuildStamp.java
 com/slabbed/util/HangingSeatDyHolder.java

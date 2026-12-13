@@ -1,6 +1,7 @@
 package com.slabbed;
 
 import com.slabbed.config.SlabbedConfig;
+import com.slabbed.mixed.MixedSlabs;
 import com.slabbed.network.PlacementRulesPayload;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.api.distmarker.Dist;
@@ -34,6 +35,7 @@ public class Slabbed {
         LOGGER.info("Slabbed initialized");
         SlabbedConfig.init();
         PlacementRulesPayload.register();
+        MixedSlabs.register(modEventBus);
         com.slabbed.anchor.SlabAnchorAttachment.register(modEventBus);
         com.slabbed.command.DeepDyCommand.register();
         if (FMLEnvironment.dist == Dist.CLIENT) {

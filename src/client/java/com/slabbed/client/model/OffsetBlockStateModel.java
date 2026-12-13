@@ -87,6 +87,10 @@ public final class OffsetBlockStateModel extends BakedModelWrapper<BakedModel> {
     private static volatile int slabbed$mc1211LiveModelTraceOutlineUnavailableCount = 0;
     private static volatile int slabbed$mc1211LiveModelTraceNotVideoEquivalentCount = 0;
 
+    BakedModel unshiftedModel() {
+        return originalModel;
+    }
+
     public OffsetBlockStateModel(BakedModel wrapped) {
         super(wrapped);
     }

@@ -46,6 +46,10 @@ APPROVED_OWNERS: dict[str, dict[str, tuple[int, str]]] = {
     "SlabPlacementHeightAttachment.putHalfSteps": {
         "com/slabbed/mixin/BlockItemPlacementIntentMixin.java":
             (1, "the capture publish - the single initial writer of a placement's height"),
+        "com/slabbed/mixed/MixedSlabEntity.java":
+            (1, "publishes the original slab height after an accepted mixed placement"),
+        "com/slabbed/network/ManualHeightAdjustment.java":
+            (1, "publishes a validated direct player edit of the targeted height"),
     },
     "SlabPlacementHeightAttachment.remove": {
         "com/slabbed/anchor/SlabAnchorAttachment.java":

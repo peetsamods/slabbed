@@ -33,7 +33,25 @@ public record PlacementRulesPayload(SlabbedConfig rules) {
                 .decoder(PlacementRulesPayload::read)
                 .consumerMainThread(PlacementRulesPayload::receive)
                 .add();
+        CHANNEL.messageBuilder(ManualHeightAdjustment.class, 1, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(ManualHeightAdjustment::write)
+                .decoder(ManualHeightAdjustment::read)
+                .consumerMainThread((packet, context) -> {
+                    ServerPlayer sender = context.get().getSender();
+                    if (sender != null) {
+                        packet.reply(sender);
+                    }
+                })
+                .add();
         MinecraftForge.EVENT_BUS.addListener(PlacementRulesPayload::onJoin);
+    }
+
+    public static boolean canAdjust(net.minecraft.network.Connection connection) {
+        return connection != null && CHANNEL.isRemotePresent(connection);
+    }
+
+    public static void adjust(ManualHeightAdjustment packet) {
+        CHANNEL.sendToServer(packet);
     }
 
     private static void onJoin(PlayerEvent.PlayerLoggedInEvent event) {

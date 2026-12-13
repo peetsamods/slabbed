@@ -9,6 +9,8 @@ import com.slabbed.anchor.ClientRenderDyPrediction;
 import com.slabbed.anchor.SlabPlacementHeightAttachment;
 import com.slabbed.compat.CompatHooks;
 import com.slabbed.config.PlacementPreferences;
+import com.slabbed.mixed.MixedSlabs;
+import com.slabbed.placement.ConnectorPlacementSettle;
 import com.slabbed.util.PlacementDepthPolicy;
 import com.slabbed.util.SlabSupport;
 import com.slabbed.util.RuntimeDiagnostics;
@@ -599,6 +601,10 @@ public abstract class BlockItemPlacementIntentMixin {
             return original.call(context);
         }
 
+        InteractionResult mixed = MixedSlabs.tryCombine((BlockItem) (Object) this, context);
+        if (mixed != InteractionResult.PASS) {
+            return mixed;
+        }
         RootPlacementAim aim = RootPlacementAim.capture(context);
         if (aim.decision().refusesPlacement()) {
             try {
@@ -1808,7 +1814,7 @@ public abstract class BlockItemPlacementIntentMixin {
                 if (world instanceof ServerLevel serverLevel
                         && SlabPlacementHeightAttachment.storedHalfSteps(ownerChunk, placePos)
                                 .orElse(Integer.MIN_VALUE) == halfSteps.getAsInt()) {
-                    slabbed$settleHorizontalConnections(serverLevel, placePos);
+                    ConnectorPlacementSettle.afterHeightPublished(serverLevel, placePos);
                     placedState = world.getBlockState(placePos);
                 }
             }
@@ -2123,72 +2129,6 @@ public abstract class BlockItemPlacementIntentMixin {
                         + slabbed$diagnosticDy(value.z);
     }
 
-    private static void slabbed$settleHorizontalConnections(
-            ServerLevel world,
-            BlockPos placedPos
-    ) {
-        LevelChunk placedChunk = world.getChunkSource().getChunkNow(
-                placedPos.getX() >> 4, placedPos.getZ() >> 4);
-        if (placedChunk == null) {
-            return;
-        }
-        BlockState originalPlaced = placedChunk.getBlockState(placedPos);
-        if (!SlabSupport.hasHorizontalConnectionGeometry(originalPlaced)) {
-            return;
-        }
-
-        BlockState settledPlaced = originalPlaced;
-        for (Direction direction : Direction.Plane.HORIZONTAL) {
-            BlockPos neighborPos = placedPos.relative(direction);
-            LevelChunk neighborChunk = world.getChunkSource().getChunkNow(
-                    neighborPos.getX() >> 4, neighborPos.getZ() >> 4);
-            if (neighborChunk == null) {
-                continue;
-            }
-            BlockState candidate = settledPlaced.updateShape(
-                    direction,
-                    neighborChunk.getBlockState(neighborPos),
-                    world,
-                    placedPos,
-                    neighborPos);
-            if (candidate.getBlock() == originalPlaced.getBlock()) {
-                settledPlaced = candidate;
-            }
-        }
-        if (settledPlaced != originalPlaced) {
-            world.setBlock(
-                    placedPos,
-                    settledPlaced,
-                    Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-        }
-
-        BlockState publishedPlaced = placedChunk.getBlockState(placedPos);
-        for (Direction direction : Direction.Plane.HORIZONTAL) {
-            BlockPos neighborPos = placedPos.relative(direction);
-            LevelChunk neighborChunk = world.getChunkSource().getChunkNow(
-                    neighborPos.getX() >> 4, neighborPos.getZ() >> 4);
-            if (neighborChunk == null) {
-                continue;
-            }
-            BlockState originalNeighbor = neighborChunk.getBlockState(neighborPos);
-            if (!SlabSupport.hasHorizontalConnectionGeometry(originalNeighbor)) {
-                continue;
-            }
-            BlockState settledNeighbor = originalNeighbor.updateShape(
-                    direction.getOpposite(),
-                    publishedPlaced,
-                    world,
-                    neighborPos,
-                    placedPos);
-            if (settledNeighbor != originalNeighbor
-                    && settledNeighbor.getBlock() == originalNeighbor.getBlock()) {
-                world.setBlock(
-                        neighborPos,
-                        settledNeighbor,
-                        Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-            }
-        }
-    }
 
     private static String slabbed$shortPos(BlockPos pos) {
         return pos.getX() + ", " + pos.getY() + ", " + pos.getZ();

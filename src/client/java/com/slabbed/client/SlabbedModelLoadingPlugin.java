@@ -3,6 +3,8 @@ package com.slabbed.client;
 import com.slabbed.Slabbed;
 import com.slabbed.client.model.ChainCeilingGeometry;
 import com.slabbed.client.model.OffsetBlockStateModel;
+import com.slabbed.client.model.MixedSlabModel;
+import com.slabbed.mixed.MixedSlabs;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.resources.ResourceLocation;
@@ -65,6 +67,12 @@ public final class SlabbedModelLoadingPlugin {
     }
 
     static BakedModel wrapModel(ResourceLocation id, BakedModel model) {
+        if (model != null && id instanceof ModelResourceLocation variant
+                && !"inventory".equals(variant.getVariant())
+                && MixedSlabs.ID.getNamespace().equals(id.getNamespace())
+                && MixedSlabs.ID.getPath().equals(id.getPath())) {
+            return new OffsetBlockStateModel(new MixedSlabModel(model));
+        }
         if (model == null
                 || ChainCeilingGeometry.isModelLocation(id)
                 // 1.20.1 has no INVENTORY_VARIANT constant and the baked map is keyed by plain

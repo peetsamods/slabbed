@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD_FILE = ROOT / "build.gradle"
 SOURCE_ROOT = ROOT / "src" / "gametest" / "java"
 INVENTORY_FILE = ROOT / "tools" / "gametest-inventory.json"
-EXPECTED_EXECUTABLE_COUNT = 327
+EXPECTED_EXECUTABLE_COUNT = 330
 REQUIRED_LAW_TEST_PATH = "com/slabbed/test/NeighborUpdateInvarianceTest.java"
 EXPECTED_REGISTERED_SERVER_PATHS = frozenset(
     {
@@ -37,6 +37,7 @@ EXPECTED_REGISTERED_SERVER_PATHS = frozenset(
         "com/slabbed/test/SlabPlacementHeightLifecycleTest.java",
         "com/slabbed/test/SlabPlacementHeightResolverTest.java",
         "com/slabbed/test/PlacementPreferencesTest.java",
+        "com/slabbed/test/MixedSlabPlacementTest.java",
         "com/slabbed/test/SlabPlacementHeightSchemaTest.java",
         "com/slabbed/test/SlabbedHotPathAllocationRegressionTest.java",
         "com/slabbed/test/SlabHeightStepCullTest.java",

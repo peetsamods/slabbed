@@ -14,6 +14,7 @@ public final class SlabbedClient {
         SlabAnchorClientSync.init(MinecraftForge.EVENT_BUS);
         SlabPlacementHeightClientSync.init(MinecraftForge.EVENT_BUS);
         DeepDyConsentClientSync.init(MinecraftForge.EVENT_BUS);
+        ManualDyKeybind.init(modEventBus, MinecraftForge.EVENT_BUS);
         MinecraftForge.EVENT_BUS.addListener(SlabbedClient::onJoin);
         MinecraftForge.EVENT_BUS.addListener(SlabbedClient::onLeave);
     }
