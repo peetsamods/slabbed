@@ -27,6 +27,15 @@ public final class SlabbedSettingsScreen extends Screen {
             .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("");
     private final Screen parent;
     private SlabbedConfig draft = SlabbedConfig.get();
+    private boolean locked;
+    private boolean shared;
+
+    @Override
+    public void tick() {
+        if (locked && (shared != SlabbedConfig.receivedServerRules()
+                || !draft.equals(SlabbedConfig.effective(minecraft.level)))) rebuildWidgets();
+    }
+    private boolean saveFailed;
     private int left, top, right, bottom, bodyX, bodyWidth, bodyTop;
     private boolean compact;
     private LinearLayout rows;
@@ -51,6 +60,11 @@ public final class SlabbedSettingsScreen extends Screen {
 
     @Override
     protected void init() {
+        locked = minecraft.level != null && !minecraft.hasSingleplayerServer();
+        if (locked) {
+            draft = SlabbedConfig.effective(minecraft.level);
+            shared = SlabbedConfig.receivedServerRules();
+        }
         int panelWidth = Math.min(526, width - 12);
         int panelHeight = Math.min(340, height - 12);
         left = (width - panelWidth) / 2;
@@ -89,11 +103,14 @@ public final class SlabbedSettingsScreen extends Screen {
     }
 
     private void buildRows() {
+        if (locked && (page == Page.BUILDING || page == Page.ADVANCED)) note(shared ? "locked" : "local_only");
         switch (page) {
             case BUILDING -> building();
             case ADVANCED -> {
-                note("rules");
+                option("full", Illustration.BLOCK, () -> draft.lowerFullBlocks(),
+                        () -> draft = draft.withFullBlocks(!draft.lowerFullBlocks()));
                 stacking();
+                materialsAndWater();
                 note("future");
             }
             case CONTROLS -> controls();
@@ -158,17 +175,26 @@ public final class SlabbedSettingsScreen extends Screen {
                 () -> draft = draft.withAutomaticSlabStacking(!draft.automaticSlabStacking()));
     }
 
+    private void materialsAndWater() {
+        option("mix", Illustration.MIX, () -> draft.mixedSlabs(),
+                () -> draft = draft.withMixing(!draft.mixedSlabs()));
+        option("water", Illustration.WATER, () -> draft.pourAbove(),
+                () -> draft = draft.withPourAbove(!draft.pourAbove()));
+    }
+
     private void building() {
         stacking();
         option("pot_seat", Illustration.POT, () -> draft.potSeat() == SlabbedConfig.PotSeat.FLUSH,
-                () -> draft = SlabbedConfig.withPotSeat(draft.potSeat() == SlabbedConfig.PotSeat.FLUSH
-                        ? SlabbedConfig.PotSeat.VANILLA_FLOAT : SlabbedConfig.PotSeat.FLUSH)
-                        .withAutomaticSlabStacking(draft.automaticSlabStacking()));
+                () -> draft = draft.withSeat(draft.potSeat() == SlabbedConfig.PotSeat.FLUSH
+                        ? SlabbedConfig.PotSeat.VANILLA_FLOAT : SlabbedConfig.PotSeat.FLUSH));
+        materialsAndWater();
         note("future");
     }
 
     private void option(String key, Illustration art, Supplier<Boolean> enabled, Runnable change) {
-        rows.addChild(new SettingRow(key, art, enabled, change));
+        SettingRow row = rows.addChild(new SettingRow(key, art, enabled, change));
+        row.active = (!locked || art == Illustration.REPORT)
+                && !(art == Illustration.MIX && FabricLoader.getInstance().isModLoaded("offgrid"));
     }
 
     private void note(String key) {
@@ -179,7 +205,7 @@ public final class SlabbedSettingsScreen extends Screen {
     private void footer() {
         int w = Math.min(84, (right - left - 38) / 3);
         int y = bottom - 28;
-        addRenderableWidget(new Action(left + 9, y, Math.min(120, right - left - 30 - 2 * w),
+        if (!locked) addRenderableWidget(new Action(left + 9, y, Math.min(120, right - left - 30 - 2 * w),
                 label("reset"), Style.QUIET, false, b -> {
                     draft = SlabbedConfig.defaults();
                     rebuildWidgets();
@@ -191,7 +217,17 @@ public final class SlabbedSettingsScreen extends Screen {
     }
 
     private void save() {
-        if (!draft.equals(SlabbedConfig.get())) SlabbedConfig.apply(draft);
+        if (!locked && !draft.equals(SlabbedConfig.get())) {
+            if (!SlabbedConfig.apply(draft)) {
+                saveFailed = true;
+                return;
+            }
+            var server = minecraft.getSingleplayerServer();
+            if (server != null && server.isPublished()) {
+                server.execute(() -> server.getPlayerList().getPlayers()
+                        .forEach(com.slabbed.network.PlacementRulesPayload::send));
+            }
+        }
         onClose();
     }
 
@@ -220,7 +256,11 @@ public final class SlabbedSettingsScreen extends Screen {
         g.blit(LOGO, left + 10, top + 7, left + 36, top + 33, 0, 1, 0, 1);
         g.text(font, label("brand").copy().withStyle(net.minecraft.ChatFormatting.BOLD), left + 44, top + 9, INK);
         g.text(font, label("tagline"), left + 44, top + 22, GOLD);
-        if (font.width(VERSION) + 166 < right - left) {
+        if (saveFailed) {
+            g.fill(left + 43, top + 20, right - 4, top + 34, 0xff213951);
+            g.text(font, fit(label("save_error"), right - left - 48), left + 44, top + 22, 0xffffb097);
+        }
+        if (!saveFailed && font.width(VERSION) + 166 < right - left) {
             g.text(font, VERSION, right - 12 - font.width(VERSION), top + 15, MUTED);
         }
         if (!compact) {
@@ -279,11 +319,13 @@ public final class SlabbedSettingsScreen extends Screen {
         }
 
         private Component value() {
+            if (art == Illustration.WATER) return label(enabled.get() ? "above" : "waterlog");
             if (art == Illustration.POT) return label(enabled.get() ? "flush" : "gap");
             return enabled.get() ? CommonComponents.OPTION_ON : CommonComponents.OPTION_OFF;
         }
 
         private Component detail() {
+            if (art == Illustration.MIX && FabricLoader.getInstance().isModLoaded("offgrid")) return label("offgrid");
             return label(key + (enabled.get() ? ".on" : ".off"));
         }
 
@@ -302,7 +344,11 @@ public final class SlabbedSettingsScreen extends Screen {
             illustrate(g, art, x + 23, y + h / 2, enabled.get());
             int valueWidth = Math.min(w / 3, Math.max(49, font.width(value()) + 16));
             int vx = x + w - valueWidth - 7;
-            g.text(font, fit(label(key), vx - x - 52), x + 47, y + 8, INK);
+            g.text(font, fit(label(key), vx - x - (active ? 52 : 60)), x + 47, y + 8, INK);
+            if (!active) {
+                g.outline(vx - 9, y + 7, 5, 6, GOLD);
+                g.fill(vx - 10, y + 10, vx - 3, y + 16, GOLD);
+            }
             g.fill(vx, y + 5, vx + valueWidth, y + 19, enabled.get() ? 0xff225774 : 0xff354558);
             g.centeredText(font, fit(value(), valueWidth - 6), vx + valueWidth / 2, y + 8,
                     enabled.get() ? SKY : INK);

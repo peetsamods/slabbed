@@ -1,6 +1,9 @@
 package com.slabbed.config;
 
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import com.slabbed.network.PlacementRulesPayload;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTestHelper;
 
 import java.io.IOException;
@@ -20,6 +23,33 @@ import java.util.stream.Stream;
  * deliberately NOT copied here, because copying it would poison the default row order-dependently.
  */
 public final class SlabbedConfigFileTest {
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void placementRulesSurviveSyncAndFailedSave(GameTestHelper helper) {
+        SlabbedConfig before = SlabbedConfig.get();
+        SlabbedConfig rules = SlabbedConfig.withPotSeat(SlabbedConfig.PotSeat.VANILLA_FLOAT)
+                .withFullBlocks(false).withPourAbove(false).withMixing(false);
+        var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+        Path path = null;
+        try {
+            PlacementRulesPayload.CODEC.encode(buf, new PlacementRulesPayload(rules));
+            helper.assertTrue(PlacementRulesPayload.CODEC.decode(buf).rules().equals(rules),
+                    "Server rules must reach the client intact");
+            path = tempConfigFile();
+            helper.assertTrue(SlabbedConfig.writeTo(path, rules) && rules.equals(SlabbedConfig.readFrom(path)),
+                    "All placement options should survive a restart");
+            helper.assertTrue(!SlabbedConfig.apply(path.resolve("blocked.json"), rules)
+                            && SlabbedConfig.get().equals(before) && SlabbedConfig.readFrom(path).equals(rules),
+                    "A failed save must preserve the active and saved settings");
+        } catch (IOException exception) {
+            throw helper.assertionException("Could not create the test config");
+        } finally {
+            buf.release();
+            deleteTree(path);
+            SlabbedConfig.setActiveForTesting(before);
+        }
+        helper.succeed();
+    }
 
     private static Path tempConfigFile() throws IOException {
         return Files.createTempDirectory("slabbed-config-row").resolve("slabbed.json");

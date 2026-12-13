@@ -1,6 +1,7 @@
 package com.slabbed.test;
 
 import com.slabbed.anchor.SlabAnchorAttachment;
+import com.slabbed.config.SlabbedConfig;
 import com.slabbed.util.SlabSupport;
 import com.slabbed.util.SlabbedOffsetRaycast;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -155,6 +156,26 @@ public final class OffsetRaycastDeepLaneTest {
         helper.assertTrue(level.getFluidState(slab).isSource()
                         && level.getFluidState(slab.above()).isEmpty(),
                 "A side click should still waterlog the slab");
+        helper.succeed();
+    }
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void disabledPourAboveWaterlogsUpperSlab(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos slab = helper.absolutePos(new BlockPos(5, 5, 5));
+        level.setBlockAndUpdate(slab.below(), Blocks.GRASS_BLOCK.defaultBlockState());
+        topSlab(level, slab);
+        ServerPlayer player = (ServerPlayer) helper.makeMockServerPlayer(GameType.SURVIVAL);
+        player.setPos(slab.getX() + 0.5d, slab.getY() + 3.0d - player.getEyeHeight(), slab.getZ() + 0.5d);
+        player.setXRot(90.0f);
+        var old = SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults().withPourAbove(false));
+        try {
+            useBucket(level, player, new ItemStack(Items.WATER_BUCKET));
+            helper.assertTrue(level.getFluidState(slab).isSource() && level.getFluidState(slab.above()).isEmpty(),
+                    "Vanilla waterlogging should fill the upper slab");
+        } finally {
+            SlabbedConfig.setActiveForTesting(old);
+        }
         helper.succeed();
     }
 

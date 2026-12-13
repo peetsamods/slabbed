@@ -2,6 +2,7 @@ package com.slabbed.client;
 
 import com.slabbed.Slabbed;
 import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.PlacementRulesPayload;
 import com.slabbed.network.SlabStackingSettingPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -25,6 +26,9 @@ public final class SlabbedClient implements ClientModInitializer {
                 Boolean.getBoolean("slabbed.inspect") || Boolean.getBoolean("slabbed.b2.live.trace"));
         SlabbedModelLoadingPlugin.init();
         SlabAnchorClientSync.init();
+        ClientPlayNetworking.registerGlobalReceiver(PlacementRulesPayload.TYPE, (payload, context) -> {
+            if (!context.client().hasSingleplayerServer()) SlabbedConfig.setRemote(payload.rules(), true);
+        });
         initRuntimeDiagnostics("initBsFbLiveTraceClient", "BS/FB live trace client",
                 Boolean.getBoolean("slabbed.bsfb.live.trace"));
         initDyFingerprintDump();
@@ -32,12 +36,12 @@ public final class SlabbedClient implements ClientModInitializer {
         IssueReportClient.init();
         FrozenDyModeClient.init();
         ClientPlayConnectionEvents.INIT.register((handler, client) ->
-                SlabbedConfig.setRemoteAutomaticSlabStacking(client.hasSingleplayerServer() ? null : true));
+                SlabbedConfig.setRemote(client.hasSingleplayerServer() ? null : SlabbedConfig.defaults(), false));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
-                SlabbedConfig.setRemoteAutomaticSlabStacking(null));
+                SlabbedConfig.setRemote(null, false));
         ClientPlayNetworking.registerGlobalReceiver(SlabStackingSettingPayload.TYPE, (payload, context) -> {
             if (!context.client().hasSingleplayerServer()) {
-                SlabbedConfig.setRemoteAutomaticSlabStacking(payload.enabled());
+                SlabbedConfig.setRemote(SlabbedConfig.defaults().withAutomaticSlabStacking(payload.enabled()), false);
             }
         });
         // Ships in EVERY jar, default off — the standing debug-tooling rule, under the maintainer's

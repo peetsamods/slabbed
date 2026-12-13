@@ -579,7 +579,12 @@ public abstract class BlockItemPlacementIntentMixin {
             // LandingResolver.resolve instead leaves the fallback branch above unadjusted, and a
             // resolver that returns null for a pot still mints a lowered value here through
             // getUnstoredYOffset's generic arm. One choke point, one value, one publish.
-            dy = LandingResolver.potSeatAdjustedDy(world, primary, finalState, dy);
+            if (resolution == null && LandingResolver.keepGridHeight(world, world.getBlockState(primary.below()),
+                    frame.actualContext.getClickedFace(), primary, finalState)) {
+                dy = 0.0d;
+            } else {
+                dy = LandingResolver.potSeatAdjustedDy(world, primary, finalState, dy);
+            }
             if (!Double.isFinite(dy)) {
                 frame.pending = new PendingCapture(Map.of());
                 return;
@@ -1645,7 +1650,7 @@ public abstract class BlockItemPlacementIntentMixin {
                 SlabAnchorAttachment.markWysiwygFollowClickedLoweredFace(clicked.relative(face));
             } else if (face == Direction.UP
                     && clickedState.getBlock() instanceof SlabBlock
-                    && !LandingResolver.keepSlabAtGridHeight(level, clickedState, face)
+                    && !LandingResolver.keepGridHeight(level, clickedState, face, clicked.above(), self.getBlock().defaultBlockState())
                     && Math.abs(clickedDy + 0.5d) < 1.0e-6d) {
                 SlabAnchorAttachment.markWysiwygFollowClickedLoweredFace(clicked.above());
             }

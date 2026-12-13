@@ -695,7 +695,12 @@ public final class SlabAnchorAttachment {
         // published fact for a pot is the seat-plus-gap value, so this classifier has to see the same
         // number or a float pot on an unlowered slab is ANCHORED while its fact says flat.
         // Byte-identical under the flush seat: the helper returns its input.
-        dy = com.slabbed.placement.LandingResolver.potSeatAdjustedDy(world, pos, state, dy);
+        if (com.slabbed.placement.LandingResolver.keepGridHeight(world, world.getBlockState(pos.below()),
+                Direction.UP, pos, state)) {
+            dy = 0.0d;
+        } else {
+            dy = com.slabbed.placement.LandingResolver.potSeatAdjustedDy(world, pos, state, dy);
+        }
         if (dy < -1.0e-6) {
             // A placed SLAB that reads lowered ONLY because of a lowered SIDE neighbour (slab-lane
             // inheritance), with no genuine lowered support directly below it, must NOT snap down to

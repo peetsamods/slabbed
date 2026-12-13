@@ -53,7 +53,8 @@ public abstract class BucketVisibleTargetMixin {
     private BlockPos slabbed$pourAboveTopSlab(BlockPos target,
             @Local(argsOnly = true) Level level, @Local ItemStack stack,
             @Local BlockHitResult hit, @Local BlockState slab) {
-        if (!stack.is(Items.WATER_BUCKET) || hit.isWorldBorderHit() || hit.getDirection() != Direction.UP
+        if (!stack.is(Items.WATER_BUCKET) || !com.slabbed.config.SlabbedConfig.effective(level).pourAbove()
+                || hit.isWorldBorderHit() || hit.getDirection() != Direction.UP
                 || !target.equals(hit.getBlockPos()) || !slab.hasProperty(SlabBlock.TYPE)
                 || slab.getValue(SlabBlock.TYPE) != SlabType.TOP
                 || SlabSupport.getYOffset(level, target, slab) != 0.0d) {

@@ -53,6 +53,7 @@ public final class MixedSlabs {
         Player player = context.getPlayer();
         if (!(item.getBlock() instanceof SlabBlock) || player == null || player.isSpectator()
                 || !player.isShiftKeyDown() || !SlabAnchorAttachment.FROZEN_DY_ENABLED
+                || !com.slabbed.config.SlabbedConfig.effective(context.getLevel()).mixedSlabs()
                 || FabricLoader.getInstance().isModLoaded("offgrid")) {
             return InteractionResult.PASS;
         }

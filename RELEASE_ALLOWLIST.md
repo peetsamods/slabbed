@@ -189,6 +189,7 @@ anything. The split above puts the fine granularity only where a leak has actual
 | `com/slabbed/network/PlacementDyCorrectionServer` | Server side of the dy correction wire. |
 | `com/slabbed/network/PlacementDyPredictionEnvelopePayload` | Client→server prediction envelope. |
 | `com/slabbed/network/FrozenDyModePayload` | Server→client join notice of which way this side's stored-height compatibility flag is set (maintainer ruling, 2026-09-06). |
+| `com/slabbed/network/PlacementRulesPayload` | Server placement rules for compatible clients. |
 | `com/slabbed/network/SlabStackingSettingPayload` | Optional server-to-client join setting for new slab placement prediction. |
 | `com/slabbed/mixed/MixedSlabs` | Mixed slab registration and explicit same-cell placement. |
 | `com/slabbed/mixed/MixedSlabBlock` | Full cell occupied by two slab materials. |

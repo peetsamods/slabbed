@@ -69,6 +69,18 @@ public final class MixedSlabTest {
                             && drops.get(1).is(Items.PURPUR_SLAB),
                     "Breaking the pair should return both original slab items");
 
+            SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults().withMixing(false));
+            BlockPos separate = pos.south(2);
+            level.setBlockAndUpdate(separate, Blocks.STONE_SLAB.defaultBlockState());
+            ItemStack separateSlab = new ItemStack(Items.OAK_SLAB);
+            player.setItemInHand(InteractionHand.MAIN_HAND, separateSlab);
+            separateSlab.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(separate), Direction.UP, separate, false)));
+            helper.assertTrue(level.getBlockState(separate).is(Blocks.STONE_SLAB)
+                            && level.getBlockState(separate.above()).is(Blocks.OAK_SLAB)
+                            && level.getBlockState(pos).is(MixedSlabs.BLOCK),
+                    "Turning off mixing should preserve old pairs and place new slabs separately");
+            SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults().withAutomaticSlabStacking(false));
             BlockPos upper = pos.east(3);
             level.setBlockAndUpdate(upper, Blocks.PURPUR_SLAB.defaultBlockState()
                     .setValue(SlabBlock.TYPE, SlabType.TOP));

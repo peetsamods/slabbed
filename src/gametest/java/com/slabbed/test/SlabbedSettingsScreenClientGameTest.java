@@ -1,6 +1,18 @@
 package com.slabbed.test;
 
 import com.slabbed.Slabbed;
+import com.slabbed.anchor.SlabAnchorAttachment;
+import com.slabbed.test.support.TestConnections;
+import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import com.slabbed.client.SlabbedSettingsScreen;
 import com.slabbed.config.SlabbedConfig;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -18,18 +30,7 @@ import net.minecraft.client.input.KeyEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * THE SETTINGS SCREEN'S ONLY AUTOMATED PROOF. Everything else about this feature is covered
- * headlessly — the command routing by {@code ShippedDebugCommandsTest}, the file contract by
- * {@code SlabbedConfigFileTest}, the placement values by {@code PotSeatOptionTest}. What is left is
- * the widget wiring, and only a client run can see it.
- *
- * <p>It GATES NOTHING: {@code runClientGameTest} is invoked by no build task, so this row is proof
- * only when a run's log carries its PASS line.
- *
- * <p>WHAT IT CANNOT ASSERT, and does not claim to: that typing the command into the chat box survives
- * the chat screen closing itself in the same call. No harness types into the chat box, so the queued
- * open stays a live-only row. It also says nothing about how the screen LOOKS.
+/** Settings draft, persistence, world reload and server-owned controls.
  */
 public final class SlabbedSettingsScreenClientGameTest implements FabricClientGameTest {
 
@@ -96,6 +97,10 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
             ctx.runOnClient(client -> {
                 press(button(client, "slabbed.settings.pot_seat"));
                 press(button(client, "slabbed.settings.stacking"));
+                press(button(client, "slabbed.settings.mix"));
+                press(button(client, "slabbed.settings.water"));
+                press(button(client, "slabbed.settings.advanced"));
+                press(button(client, "slabbed.settings.full"));
                 press(button(client, "gui.done"));
             });
             ctx.waitFor(client -> !(client.gui.screen() instanceof SlabbedSettingsScreen), 400);
@@ -107,15 +112,111 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                 if (SlabbedConfig.get().automaticSlabStacking()) {
                     throw new AssertionError("Done must apply the stacking switch");
                 }
+                if (SlabbedConfig.get().lowerFullBlocks() || SlabbedConfig.get().mixedSlabs()
+                        || SlabbedConfig.get().pourAbove()) throw new AssertionError("Lost advanced rules");
                 Path file = FabricLoader.getInstance().getConfigDir().resolve("slabbed.json");
                 if (!Files.exists(file)) {
                     throw new AssertionError("pressing Done must persist the setting, but no config file was "
                             + "written under this run's config directory");
                 }
             });
+            verifyReopen(ctx);
+            var eula = FabricLoader.getInstance().getGameDir().resolve("eula.txt");
+            if (Files.isRegularFile(eula) && new net.minecraft.server.Eula(eula).hasAgreedToEULA()) {
+                verifyServers(ctx);
+                Slabbed.LOGGER.info("Placement rules verified across dedicated server joins");
+            } else {
+                Slabbed.LOGGER.warn("Dedicated server joins skipped because the test EULA is unaccepted");
+            }
             Slabbed.LOGGER.info(CLIENT_GAMETEST_PASS);
         } finally {
             SlabbedConfig.setActiveForTesting(restore);
+        }
+    }
+
+    private static void verifyReopen(ClientGameTestContext ctx) {
+        TestWorldSave save;
+        BlockPos target;
+        try (var world = ctx.worldBuilder().setUseConsistentSettings(true).create()) {
+            TestConnections.waitForChunksDownload(world);
+            save = world.getWorldSave();
+            target = world.getServer().computeOnServer(server -> {
+                var player = server.getPlayerList().getPlayers().getFirst();
+                var level = server.overworld();
+                BlockPos support = player.blockPosition().above(4);
+                level.setBlockAndUpdate(support, Blocks.STONE_SLAB.defaultBlockState());
+                var stack = new ItemStack(Items.OAK_SLAB);
+                player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+                var hit = new BlockHitResult(Vec3.atCenterOf(support), Direction.UP, support, false);
+                if (!stack.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction()) {
+                    throw new AssertionError("Slab placement failed");
+                }
+                return support.above();
+            });
+            ctx.runOnClient(client -> {
+                client.setScreenAndShow(new SlabbedSettingsScreen());
+                press(button(client, "slabbed.settings.reset"));
+                if (SlabbedConfig.get().automaticSlabStacking()) throw new AssertionError("Reset saved early");
+                press(button(client, "gui.done"));
+            });
+            if (!SlabbedConfig.get().equals(SlabbedConfig.defaults())) throw new AssertionError("Reset lost");
+        }
+        try (var reopened = save.open()) {
+            TestConnections.waitForChunksDownload(reopened);
+            ctx.runOnClient(client -> {
+                var override = SlabbedConfig.defaults().withPourAbove(false);
+                try {
+                    SlabbedConfig.setRemote(override, true);
+                    if (!SlabbedConfig.effective(client.level).equals(override)
+                            || SlabbedConfig.get().equals(override)) throw new AssertionError("Prediction lost server rules");
+                } finally {
+                    SlabbedConfig.setRemote(null, false);
+                }
+            });
+            reopened.getServer().runOnServer(server -> {
+                var level = server.overworld();
+                if (!level.getBlockState(target).is(Blocks.OAK_SLAB)
+                        || SlabAnchorAttachment.storedPlacementDy(level, target) != 0.0d) {
+                    throw new AssertionError("Changed stacking moved the saved slab on reopen");
+                }
+            });
+        }
+    }
+
+    private static void verifyServers(ClientGameTestContext ctx) {
+        var local = SlabbedConfig.get();
+        var properties = new java.util.Properties();
+        properties.setProperty("server-ip", "127.0.0.1");
+        try {
+            for (var rules : java.util.List.of(local.withFullBlocks(false), local.withMixing(false))) {
+                try (var server = ctx.worldBuilder().setUseConsistentSettings(true).createServer(properties)) {
+                    server.runOnServer(instance -> SlabbedConfig.setActiveForTesting(rules));
+                    try (var connection = server.connect()) {
+                        ctx.waitFor(client -> client.level != null && SlabbedConfig.receivedServerRules(), 600);
+                        // Both logical sides share a JVM. Prove client prediction uses the received snapshot.
+                        SlabbedConfig.setActiveForTesting(local);
+                        ctx.runOnClient(client -> {
+                            if (!SlabbedConfig.effective(client.level).equals(rules)) {
+                                throw new AssertionError("Wrong rules after joining a different server");
+                            }
+                            client.setScreenAndShow(new SlabbedSettingsScreen());
+                            if (button(client, "slabbed.settings.stacking").active) {
+                                throw new AssertionError("Server rule is editable");
+                            }
+                            press(button(client, "slabbed.settings.controls"));
+                            if (!button(client, "slabbed.settings.pause").active) {
+                                throw new AssertionError("Server locked a personal preference");
+                            }
+                            press(button(client, "gui.done"));
+                        });
+                    }
+                    if (SlabbedConfig.receivedServerRules() || !local.equals(SlabbedConfig.get())) {
+                        throw new AssertionError("Disconnect leaked server settings");
+                    }
+                }
+            }
+        } finally {
+            SlabbedConfig.setActiveForTesting(local);
         }
     }
 

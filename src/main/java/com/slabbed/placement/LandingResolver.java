@@ -170,9 +170,15 @@ public final class LandingResolver {
     }
 
     /** Applies while placing a slab on a support. Same-cell merges retain the existing height. */
-    public static boolean keepSlabAtGridHeight(BlockGetter world, BlockState support, Direction face) {
-        return face == Direction.UP && !SlabbedConfig.automaticSlabStacking(world)
-                && (support.getBlock() instanceof SlabBlock || SlabSupport.isTaggedSlab(support));
+    public static boolean keepGridHeight(BlockGetter world, BlockState support, Direction face,
+                                         BlockPos target, BlockState placed) {
+        if (face != Direction.UP || !(support.getBlock() instanceof SlabBlock
+                || SlabSupport.isTaggedSlab(support))) return false;
+        SlabbedConfig rules = SlabbedConfig.effective(world);
+        if (placed.getBlock() instanceof SlabBlock) {
+            return placed.getValue(SlabBlock.TYPE) != SlabType.DOUBLE && !rules.automaticSlabStacking();
+        }
+        return !rules.lowerFullBlocks() && placed.isCollisionShapeFullBlock(world, target);
     }
 
     /**
@@ -241,7 +247,7 @@ public final class LandingResolver {
         if (world == null || target == null || finalState == null
                 || !Double.isFinite(flushDy)
                 || !finalState.is(Blocks.FLOWER_POT)
-                || SlabbedConfig.get().potSeat() != SlabbedConfig.PotSeat.VANILLA_FLOAT) {
+                || SlabbedConfig.effective(world).potSeat() != SlabbedConfig.PotSeat.VANILLA_FLOAT) {
             return flushDy;
         }
         BlockPos supportPos = target.below();
@@ -302,7 +308,7 @@ public final class LandingResolver {
 
         BlockPos ownerPos = placedPos.relative(clickedFace.getOpposite());
         BlockState ownerState = world.getBlockState(ownerPos);
-        if (family == Family.SLAB && keepSlabAtGridHeight(world, ownerState, clickedFace)) {
+        if (keepGridHeight(world, ownerState, clickedFace, placedPos, placedState)) {
             return new PlacementResolution(placedPos, 0.0d, false);
         }
         double ownerVisibleDy = visibleOwnerDy(world, ownerPos, ownerState);
@@ -364,7 +370,7 @@ public final class LandingResolver {
         if (world != null && aim.ownerPos().equals(actualTarget)) {
             BlockPos supportPos = actualTarget.below();
             BlockState supportState = world.getBlockState(supportPos);
-            if (family == Family.SLAB && keepSlabAtGridHeight(world, supportState, Direction.UP)) {
+            if (keepGridHeight(world, supportState, Direction.UP, actualTarget, finalState)) {
                 return new PlacementResolution(actualTarget, 0.0d, false);
             }
             double supportDy = supportState.isAir() ? 0.0
@@ -375,7 +381,7 @@ public final class LandingResolver {
                     ? new PlacementResolution(actualTarget, replacedSeat, false)
                     : null;
         }
-        if (family == Family.SLAB && keepSlabAtGridHeight(world, aim.ownerState(), aim.clickedFace())) {
+        if (keepGridHeight(world, aim.ownerState(), aim.clickedFace(), actualTarget, finalState)) {
             return new PlacementResolution(actualTarget, 0.0d, false);
         }
         double landingDy;

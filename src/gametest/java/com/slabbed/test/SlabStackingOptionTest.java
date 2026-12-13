@@ -55,6 +55,27 @@ public final class SlabStackingOptionTest {
         helper.succeed();
     }
 
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void fullBlockSwitchKeepsNewBlocksAtGridHeight(GameTestHelper helper) {
+        var old = SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults().withFullBlocks(false));
+        boolean frozen = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            ServerLevel level = helper.getLevel();
+            BlockPos stone = placeOnBottomSlab(helper, Items.STONE, 1);
+            assertDy(helper, level, stone, 0.0d);
+            assertDy(helper, level, placeOnBottomSlab(helper, Items.GLASS, 3), 0.0d);
+            assertDy(helper, level, placeOnBottomSlab(helper, Items.OAK_SLAB, 5), -0.5d);
+            SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults());
+            level.removeBlock(stone.below(), false);
+            assertDy(helper, level, stone, 0.0d);
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = frozen;
+            SlabbedConfig.setActiveForTesting(old);
+        }
+        helper.succeed();
+    }
+
     private static BlockPos placeOnBottomSlab(GameTestHelper helper, Item item, int x) {
         BlockPos support = bottomSlab(helper, x);
         placeTop(helper, item, support, support.getY() + 0.5d);

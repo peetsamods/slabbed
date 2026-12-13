@@ -4,8 +4,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.PlacementRulesPayload;
 import com.slabbed.network.SlabStackingSettingPayload;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,12 +50,9 @@ public class Slabbed implements ModInitializer {
         com.slabbed.network.FrozenDyModeServer.register();
         PayloadTypeRegistry.clientboundPlay().register(
                 SlabStackingSettingPayload.TYPE, SlabStackingSettingPayload.CODEC);
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
-            if (ServerPlayNetworking.canSend(handler.player, SlabStackingSettingPayload.TYPE)) {
-                ServerPlayNetworking.send(handler.player,
-                        new SlabStackingSettingPayload(SlabbedConfig.get().automaticSlabStacking()));
-            }
-        });
+        PayloadTypeRegistry.clientboundPlay().register(PlacementRulesPayload.TYPE, PlacementRulesPayload.CODEC);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                PlacementRulesPayload.send(handler.player));
         // Recorder break capture (TEST (3)-triage upgrade): the recorder was break-blind — it caused
         // the "data-destructive downgrade" false alarm, and the maintainer's tower-churn "jumping when I break
         // things" report left ZERO rows. Observation only: the handler must ALWAYS return true (never

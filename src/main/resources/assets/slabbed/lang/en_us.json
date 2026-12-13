@@ -87,5 +87,19 @@
   "slabbed.settings.guide": "Field Guide",
   "slabbed.settings.rules": "Placement rules",
   "slabbed.settings.controls_hint": "Select a key to open Minecraft’s Key Binds screen.",
-  "slabbed.settings.offgrid": "Offgrid handles mixed slabs in this installation."
+  "slabbed.settings.offgrid": "Offgrid handles mixed slabs in this installation.",
+  "slabbed.settings.full": "Lower full blocks",
+  "slabbed.settings.full.on": "Full blocks sit flush on slabs.",
+  "slabbed.settings.full.off": "Full blocks keep their normal grid height.",
+  "slabbed.settings.mix": "Mixed slab materials",
+  "slabbed.settings.mix.on": "Crouch to combine different slabs in one block.",
+  "slabbed.settings.mix.off": "Place different slabs separately.",
+  "slabbed.settings.water": "Water on upper slabs",
+  "slabbed.settings.water.on": "Pour on top. Click the side to waterlog.",
+  "slabbed.settings.water.off": "Water fills the space under the slab.",
+  "slabbed.settings.above": "Pour above",
+  "slabbed.settings.waterlog": "Waterlog",
+  "slabbed.settings.locked": "The server sets these rules. Owners can edit config/slabbed.json.",
+  "slabbed.settings.save_error": "Couldn’t save. Your previous settings are still active.",
+  "slabbed.settings.local_only": "This server hasn’t shared all its rules. Unconfirmed values show defaults."
 }
