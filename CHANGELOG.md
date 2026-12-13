@@ -1,3 +1,25 @@
+## [0.8.0-alpha+1.21.1-neoforge]
+
+For Minecraft 1.21.1 on NeoForge 21.1.233 or newer. Requires Java 21.
+
+### Settings
+
+- Open Slabbed from **Mods → Slabbed → Config**, **Minecraft Options → Slabbed**, or with `/slabbed settings` and `/slabdy settings`.
+- Change automatic slab stacking, full-block lowering, mixed slab materials, water placement, and flower pot height. The building previews update with each rule.
+- Search for blocks by name or mod ID to exclude them from automatic height adjustments or limit adjustments to selected blocks. Existing builds keep their saved heights.
+- In multiplayer, the settings screen shows the server’s placement rules. Server owners can set them in `config/slabbed.json`. Key bindings and the pause-menu reporting shortcut are personal settings.
+
+### Building
+
+- Crouch and click the exposed face of a slab with a different slab material to combine both halves in one block. Matching slabs still merge normally. Install the update on both the server and client to use mixed slabs in multiplayer.
+- Pour water onto the exposed top of an upper slab over a full block to place the water above it. Click the side to waterlog the slab or choose **Waterlog** for vanilla behavior.
+- Bind **Raise block** and **Lower block** in **Options → Controls → Key Binds** to adjust a recorded height in half-block steps. In multiplayer, these controls require Creative mode or operator level 2.
+
+### Help, feedback, and About
+
+- Find illustrated building tips and issue reporting in **Help**. The feedback and feature request forms let you review the GitHub draft before opening it and omit diagnostics and the mod list.
+- The **About** page shares the maintainer’s note about how Slabbed began, how generative AI is used in development, and how to contribute.
+
 ## [0.6.12-alpha+1.21.1]
 
 For Minecraft 1.21.1 on NeoForge 21.1.233 or newer. Requires Java 21.
