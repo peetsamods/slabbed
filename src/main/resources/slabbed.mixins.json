@@ -30,6 +30,7 @@
     "RedstoneWireBlockMixin",
     "RedstoneWireVisualStepMixin",
     "BlockItemPlacementIntentMixin",
+    "BucketVisibleTargetMixin",
     "ServerInteractBlockHitToleranceMixin",
     "BlockOnPlacedAnchorMixin",
     "BlockOnStateReplacedAnchorMixin",

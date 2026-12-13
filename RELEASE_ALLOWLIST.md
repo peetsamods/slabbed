@@ -82,6 +82,10 @@ com/slabbed/compat/CompatSlabSurfaceKind.class
 com/slabbed/compat/terrainslabs/
 com/slabbed/compat/terrainslabs/TerrainSlabsCompat$1.class
 com/slabbed/compat/terrainslabs/TerrainSlabsCompat.class
+com/slabbed/config/
+com/slabbed/config/PlacementPreferences.class
+com/slabbed/config/SlabbedConfig$PotSeat.class
+com/slabbed/config/SlabbedConfig.class
 com/slabbed/mixin/
 com/slabbed/mixin/AbstractArrowOffsetClipMixin.class
 com/slabbed/mixin/BaseRailBlockSlopeShapeMixin.class
@@ -98,6 +102,7 @@ com/slabbed/mixin/BlockItemPlacementIntentMixin$RootPlacementAim.class
 com/slabbed/mixin/BlockItemPlacementIntentMixin.class
 com/slabbed/mixin/BlockOnPlacedAnchorMixin.class
 com/slabbed/mixin/BlockOnStateReplacedAnchorMixin.class
+com/slabbed/mixin/BucketVisibleTargetMixin.class
 com/slabbed/mixin/CandleParticleMixin.class
 com/slabbed/mixin/CarpetBlockMixin.class
 com/slabbed/mixin/ChainBlockNeighborSurvivalMixin.class
@@ -136,6 +141,8 @@ com/slabbed/mixin/client/MinecartRenderOffsetMixin.class
 com/slabbed/mixin/client/PaintingDrawnFaceRenderMixin.class
 com/slabbed/mixin/torch/
 com/slabbed/mixin/torch/TorchBlockMixin.class
+com/slabbed/network/
+com/slabbed/network/PlacementRulesPayload.class
 com/slabbed/util/
 com/slabbed/util/BuildStamp.class
 com/slabbed/util/HangingSeatDyHolder.class
@@ -256,6 +263,10 @@ com/slabbed/compat/CompatSlabSurfaceKind.class
 com/slabbed/compat/terrainslabs/
 com/slabbed/compat/terrainslabs/TerrainSlabsCompat$1.class
 com/slabbed/compat/terrainslabs/TerrainSlabsCompat.class
+com/slabbed/config/
+com/slabbed/config/PlacementPreferences.class
+com/slabbed/config/SlabbedConfig$PotSeat.class
+com/slabbed/config/SlabbedConfig.class
 com/slabbed/mixin/
 com/slabbed/mixin/AbstractArrowOffsetClipMixin.class
 com/slabbed/mixin/BaseRailBlockSlopeShapeMixin.class
@@ -272,6 +283,7 @@ com/slabbed/mixin/BlockItemPlacementIntentMixin$RootPlacementAim.class
 com/slabbed/mixin/BlockItemPlacementIntentMixin.class
 com/slabbed/mixin/BlockOnPlacedAnchorMixin.class
 com/slabbed/mixin/BlockOnStateReplacedAnchorMixin.class
+com/slabbed/mixin/BucketVisibleTargetMixin.class
 com/slabbed/mixin/CandleParticleMixin.class
 com/slabbed/mixin/CarpetBlockMixin.class
 com/slabbed/mixin/ChainBlockNeighborSurvivalMixin.class
@@ -310,6 +322,8 @@ com/slabbed/mixin/client/MinecartRenderOffsetMixin.class
 com/slabbed/mixin/client/PaintingDrawnFaceRenderMixin.class
 com/slabbed/mixin/torch/
 com/slabbed/mixin/torch/TorchBlockMixin.class
+com/slabbed/network/
+com/slabbed/network/PlacementRulesPayload.class
 com/slabbed/util/
 com/slabbed/util/BuildStamp.class
 com/slabbed/util/HangingSeatDyHolder.class
@@ -400,6 +414,9 @@ com/slabbed/compat/CompatHooks.java
 com/slabbed/compat/CompatSlabSurfaceKind.java
 com/slabbed/compat/terrainslabs/
 com/slabbed/compat/terrainslabs/TerrainSlabsCompat.java
+com/slabbed/config/
+com/slabbed/config/PlacementPreferences.java
+com/slabbed/config/SlabbedConfig.java
 com/slabbed/init/
 com/slabbed/init/.gitkeep
 com/slabbed/mixin/
@@ -410,6 +427,7 @@ com/slabbed/mixin/BlockCollisionsLoweredAboveMixin.java
 com/slabbed/mixin/BlockItemPlacementIntentMixin.java
 com/slabbed/mixin/BlockOnPlacedAnchorMixin.java
 com/slabbed/mixin/BlockOnStateReplacedAnchorMixin.java
+com/slabbed/mixin/BucketVisibleTargetMixin.java
 com/slabbed/mixin/CandleParticleMixin.java
 com/slabbed/mixin/CarpetBlockMixin.java
 com/slabbed/mixin/ChainBlockNeighborSurvivalMixin.java
@@ -447,6 +465,8 @@ com/slabbed/mixin/client/MinecartRenderOffsetMixin.java
 com/slabbed/mixin/client/PaintingDrawnFaceRenderMixin.java
 com/slabbed/mixin/torch/
 com/slabbed/mixin/torch/TorchBlockMixin.java
+com/slabbed/network/
+com/slabbed/network/PlacementRulesPayload.java
 com/slabbed/util/
 com/slabbed/util/BuildStamp.java
 com/slabbed/util/HangingSeatDyHolder.java

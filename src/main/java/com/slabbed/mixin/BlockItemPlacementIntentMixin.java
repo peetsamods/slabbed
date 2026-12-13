@@ -8,6 +8,7 @@ import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.anchor.ClientRenderDyPrediction;
 import com.slabbed.anchor.SlabPlacementHeightAttachment;
 import com.slabbed.compat.CompatHooks;
+import com.slabbed.config.PlacementPreferences;
 import com.slabbed.util.PlacementDepthPolicy;
 import com.slabbed.util.SlabSupport;
 import com.slabbed.util.RuntimeDiagnostics;
@@ -1288,6 +1289,11 @@ public abstract class BlockItemPlacementIntentMixin {
             frame[4] = context.getLevel().getBlockState(context.getClickedPos());
         }
 
+        if (PlacementPreferences.keepGridHeight(
+                context.getLevel(), context.getClickedPos(), context.getClickedFace(), state)) {
+            return original.call(item, context, state);
+        }
+
         Deque<RootPlacementAim> aims = ROOT_PLACEMENT_AIMS.get();
         RootPlacementAim aim = aims == null || aims.isEmpty() ? null : aims.peek();
         if (aim != null) {
@@ -1779,10 +1785,12 @@ public abstract class BlockItemPlacementIntentMixin {
         // the FROZEN_FLAT stamp its on-place writer lays down, but that writer never runs on the
         // client - so without the face here the client predicts a below-derived height, draws it,
         // and the placement visibly snaps when the server's stamp syncs.
-        double captureDy = admittedDeepDy != null
+        double originalSeat = admittedDeepDy != null
                 ? admittedDeepDy
-                : SlabSupport.placementSeatDy(
-                        world, placePos, placedState, context.getClickedFace());
+                : SlabSupport.placementSeatDy(world, placePos, placedState, context.getClickedFace());
+        double captureDy = storageEligible
+                ? PlacementPreferences.adjustedSeat(world, placePos, context.getClickedFace(), placedState, originalSeat)
+                : originalSeat;
         if (world.isClientSide() && storageEligible) {
             // The client resolved the same height the server is about to store. Keep it for the
             // chunk mesh alone until the real fact arrives, so the block does not draw the live

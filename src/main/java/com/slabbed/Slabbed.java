@@ -1,5 +1,7 @@
 package com.slabbed;
 
+import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.PlacementRulesPayload;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.common.Mod;
@@ -30,6 +32,8 @@ public class Slabbed {
     public Slabbed() {
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
         LOGGER.info("Slabbed initialized");
+        SlabbedConfig.init();
+        PlacementRulesPayload.register();
         com.slabbed.anchor.SlabAnchorAttachment.register(modEventBus);
         com.slabbed.command.DeepDyCommand.register();
         if (FMLEnvironment.dist == Dist.CLIENT) {

@@ -28,6 +28,7 @@
     {"path": "com/slabbed/test/SlabPlacementHeightLifecycleTest.java", "classification": "registered_server"},
     {"path": "com/slabbed/test/SlabPlacementHeightPersistenceSyncTest.java", "classification": "registered_server"},
     {"path": "com/slabbed/test/SlabPlacementHeightResolverTest.java", "classification": "registered_server"},
+    {"path": "com/slabbed/test/PlacementPreferencesTest.java", "classification": "registered_server"},
     {"path": "com/slabbed/test/SlabPlacementHeightSchemaTest.java", "classification": "registered_server"},
     {"path": "com/slabbed/test/SlabbedHotPathAllocationRegressionTest.java", "classification": "registered_server"},
     {"path": "com/slabbed/test/SlabbedLabB2UpperHalfGhostWindowClientGameTest.java", "classification": "client_only"},
