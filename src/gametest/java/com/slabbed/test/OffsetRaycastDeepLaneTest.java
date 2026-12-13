@@ -116,6 +116,52 @@ public final class OffsetRaycastDeepLaneTest {
         helper.succeed();
     }
 
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void waterBucketPlacesAndCollectsSourceAboveTopSlab(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos slab = helper.absolutePos(new BlockPos(5, 5, 5));
+        level.setBlockAndUpdate(slab.below(), Blocks.GRASS_BLOCK.defaultBlockState());
+        topSlab(level, slab);
+        ServerPlayer player = (ServerPlayer) helper.makeMockServerPlayer(GameType.SURVIVAL);
+        player.setPos(slab.getX() + 0.5d, slab.getY() + 3.0d - player.getEyeHeight(), slab.getZ() + 0.5d);
+        player.setXRot(90.0f);
+
+        useBucket(level, player, new ItemStack(Items.WATER_BUCKET));
+        helper.assertTrue(level.getFluidState(slab.above()).isSource(),
+                "A top-face click should place the water source above the slab");
+        helper.assertTrue(level.getFluidState(slab).isEmpty(),
+                "The space beneath the slab should stay dry");
+        helper.assertTrue(player.getMainHandItem().is(Items.BUCKET),
+                "Placing the source should leave an empty bucket");
+
+        useBucket(level, player, new ItemStack(Items.BUCKET));
+        helper.assertTrue(level.getFluidState(slab.above()).isEmpty()
+                        && player.getMainHandItem().is(Items.WATER_BUCKET),
+                "An empty bucket should collect the source from above the slab");
+        helper.assertTrue(level.getBlockState(slab).getValue(SlabBlock.TYPE) == SlabType.TOP,
+                "The slab should keep its original position");
+        helper.succeed();
+    }
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void topSlabStillWaterlogsWhenClickedOnTheSide(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos slab = helper.absolutePos(new BlockPos(5, 5, 5));
+        level.setBlockAndUpdate(slab.below(), Blocks.GRASS_BLOCK.defaultBlockState());
+        topSlab(level, slab);
+
+        ServerPlayer player = bucketPlayer(helper, slab, 0.75d);
+        useBucket(level, player, new ItemStack(Items.WATER_BUCKET));
+        helper.assertTrue(level.getFluidState(slab).isSource()
+                        && level.getFluidState(slab.above()).isEmpty(),
+                "A side click should still waterlog the slab");
+        helper.succeed();
+    }
+
+    private static void topSlab(ServerLevel level, BlockPos pos) {
+        level.setBlockAndUpdate(pos, Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
+    }
+
     private static void prepareBucketLane(GameTestHelper helper, ServerLevel level, BlockPos owner) {
         for (BlockPos pos : BlockPos.betweenClosed(owner.offset(-2, -2, 0), owner.offset(2, 1, 0))) {
             level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());

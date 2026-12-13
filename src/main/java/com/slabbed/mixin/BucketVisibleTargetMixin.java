@@ -2,17 +2,28 @@ package com.slabbed.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import com.slabbed.util.SlabSupport;
 import com.slabbed.util.SlabbedOffsetRaycast;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 @Mixin(BucketItem.class)
 public abstract class BucketVisibleTargetMixin {
@@ -34,5 +45,34 @@ public abstract class BucketVisibleTargetMixin {
             return visibleBlock;
         }
         return vanilla;
+    }
+
+    // BucketItem stores the clicked cell, its neighbor, and then the final placement cell.
+    // Change the final cell so emptyContents and its placement bookkeeping agree.
+    @ModifyVariable(method = "use", at = @At("STORE"), ordinal = 2, require = 1, allow = 1)
+    private BlockPos slabbed$pourAboveTopSlab(BlockPos target,
+            @Local(argsOnly = true) Level level, @Local ItemStack stack,
+            @Local BlockHitResult hit, @Local BlockState slab) {
+        if (!stack.is(Items.WATER_BUCKET) || hit.isWorldBorderHit() || hit.getDirection() != Direction.UP
+                || !target.equals(hit.getBlockPos()) || !slab.hasProperty(SlabBlock.TYPE)
+                || slab.getValue(SlabBlock.TYPE) != SlabType.TOP
+                || SlabSupport.getYOffset(level, target, slab) != 0.0d) {
+            return target;
+        }
+
+        // A flush support directly below leaves exactly the lower half of the slab cell empty.
+        BlockPos below = target.below();
+        BlockState support = level.getBlockState(below);
+        if (!support.isFaceSturdy(level, below, Direction.UP)
+                || SlabSupport.getYOffset(level, below, support) != 0.0d) {
+            return target;
+        }
+
+        BlockPos above = target.above();
+        if (level.isOutsideBuildHeight(above)
+                || !level.getBlockState(above).canBeReplaced(Fluids.WATER)) {
+            return target;
+        }
+        return above;
     }
 }
