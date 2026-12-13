@@ -825,8 +825,19 @@ loom {
             client()
             name = "Slabbed Settings Client Probe"
             source sourceSets.gametest
-            runDir "build/run/settings-client-probe"
             property "slabbed.settingsClientProbe", "true"
+            String role = System.getProperty("slabbed.settingsLoopbackRole")
+            if (role == null) {
+                runDir "build/run/settings-client-probe"
+            } else {
+                assert role in ["host", "guest"]
+                String proof = System.getProperty("slabbed.settingsLoopbackProof")
+                assert proof && new File(proof).isDirectory()
+                runDir "build/run/settings-loopback-" + role
+                programArgs "--username", role == "host" ? "SlabbedProofHost" : "SlabbedProofPeer"
+                property "slabbed.settingsLoopbackRole", role
+                property "slabbed.settingsLoopbackProof", proof
+            }
         }
     }
 }
