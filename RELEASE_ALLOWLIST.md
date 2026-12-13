@@ -116,6 +116,7 @@ jar that lies about its own contents is a release defect even when every entry i
 | `com/slabbed/config/SlabbedConfig` | Persistent placement preferences and block identifiers. |
 | `com/slabbed/network/PlacementRulesPayload` | Server placement preferences for client prediction. |
 | `com/slabbed/network/SlabStackingSettingPayload` | Stacking preference for clients with the legacy channel. |
+| `com/slabbed/mixed/*` | Mixed slab placement, persisted materials and recovered slab items. |
 | `com/slabbed/compat/terrainslabs/*` | Terrain Slabs compat, dual mod-id gated. |
 | `com/slabbed/placement/LandingResolver` | Placement-law decision helper used by `BlockItemPlacementIntentMixin` to derive one immutable server height from the player's root aim. It performs no file I/O, registration, rendering or diagnostics. |
 | `com/slabbed/placement/PlacementCollisionShapes` | Discovers stored collision owners above a queried body without creating chunks or changing unstored geometry. |

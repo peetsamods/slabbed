@@ -1,6 +1,7 @@
 package com.slabbed;
 
 import com.slabbed.config.SlabbedConfig;
+import com.slabbed.mixed.MixedSlabs;
 import com.slabbed.network.PlacementRulesPayload;
 import com.slabbed.network.SlabStackingSettingPayload;
 import net.fabricmc.api.ModInitializer;
@@ -20,6 +21,7 @@ public class Slabbed implements ModInitializer {
     public void onInitialize() {
         LOGGER.info("Slabbed initialized");
         SlabbedConfig.init();
+        MixedSlabs.register();
         PayloadTypeRegistry.playS2C().register(PlacementRulesPayload.TYPE, PlacementRulesPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(SlabStackingSettingPayload.TYPE, SlabStackingSettingPayload.CODEC);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> PlacementRulesPayload.send(handler.player));

@@ -1,7 +1,9 @@
 package com.slabbed.client;
 
 import com.slabbed.Slabbed;
+import com.slabbed.client.model.MixedSlabModel;
 import com.slabbed.client.model.OffsetBlockStateModel;
+import com.slabbed.mixed.MixedSlabs;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.fabricmc.fabric.api.renderer.v1.model.FabricBlockStateModel;
@@ -27,7 +29,8 @@ public final class SlabbedModelLoadingPlugin {
                 if (terrainSlabsOwnsOffset) {
                     return model;
                 }
-                return new OffsetBlockStateModel((BlockStateModel) model);
+                BlockStateModel wrapped = context.state().isOf(MixedSlabs.BLOCK) ? new MixedSlabModel(model) : model;
+                return new OffsetBlockStateModel(wrapped);
             }
             return model;
         }));

@@ -16,6 +16,7 @@
       "com.slabbed.config.SlabbedConfigFileTest",
       "com.slabbed.test.SlabStackingOptionTest",
       "com.slabbed.test.UpperSlabWaterPlacementTest",
+      "com.slabbed.test.MixedSlabPlacementTest",
       "com.slabbed.test.SlabbedLabFixtureTest",
       "com.slabbed.test.ChainSurvivalReproTest",
       "com.slabbed.test.ChainUnderLoweredFullBlockCapTest",
@@ -76,6 +77,7 @@
       "com.slabbed.test.RedstoneWireVisualStepTest"
     ],
     "fabric-client-gametest": [
+      "com.slabbed.test.MixedSlabModelClientGameTest",
       "com.slabbed.test.ExposedStairFaceClientGameTest",
       "com.slabbed.test.LegacySlabRemeshClientGameTest",
       "com.slabbed.test.CandleExtinguishParticleClientGameTest",

@@ -7,6 +7,7 @@ import com.slabbed.Slabbed;
 import com.slabbed.anchor.SlabPlacementDyAttachment;
 import com.slabbed.compat.CompatHooks;
 import com.slabbed.compat.CompatSlabSurfaceKind;
+import com.slabbed.mixed.MixedSlabs;
 import com.slabbed.placement.LandingResolver;
 import com.slabbed.util.SlabSupport;
 import com.slabbed.util.SlabbedAuditBridge;
@@ -68,10 +69,15 @@ public abstract class BlockItemPlacementIntentMixin {
     @WrapMethod(method = "useOnBlock(Lnet/minecraft/item/ItemUsageContext;)Lnet/minecraft/util/ActionResult;")
     private ActionResult slabbed$captureRootAim(ItemUsageContext context, Operation<ActionResult> original) {
         int depth = ROOT_USE_DEPTH.get();
-        ROOT_USE_DEPTH.set(depth + 1);
         if (depth == 0) {
+            ActionResult mixed = MixedSlabs.tryCombine((BlockItem) (Object) this, context);
+            if (mixed != ActionResult.PASS) {
+                ROOT_USE_DEPTH.remove();
+                return mixed;
+            }
             ROOT_AIM.set(LandingResolver.captureAim(context));
         }
+        ROOT_USE_DEPTH.set(depth + 1);
         try {
             if (depth == 0 && slabbed$refusesOutOfEnvelopeSlabPlacement(context)) {
                 return ActionResult.FAIL;
