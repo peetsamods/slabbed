@@ -17,6 +17,7 @@
       "com.slabbed.test.SlabStackingOptionTest",
       "com.slabbed.test.UpperSlabWaterPlacementTest",
       "com.slabbed.test.MixedSlabPlacementTest",
+      "com.slabbed.test.ManualDyAdjustTest",
       "com.slabbed.test.SlabbedLabFixtureTest",
       "com.slabbed.test.ChainSurvivalReproTest",
       "com.slabbed.test.ChainUnderLoweredFullBlockCapTest",
@@ -78,6 +79,7 @@
     ],
     "fabric-client-gametest": [
       "com.slabbed.test.MixedSlabModelClientGameTest",
+      "com.slabbed.test.ManualDyKeybindClientGameTest",
       "com.slabbed.test.ExposedStairFaceClientGameTest",
       "com.slabbed.test.LegacySlabRemeshClientGameTest",
       "com.slabbed.test.CandleExtinguishParticleClientGameTest",

@@ -33,6 +33,7 @@ public final class SlabbedClient implements ClientModInitializer {
             }
         });
         BetaNoticeClient.init();
+        ManualDyKeybind.init();
         initGapFillerOverlay();
         initScreenshotCaptureService();
     }

@@ -344,14 +344,14 @@ public final class LandingResolver {
         return Double.isFinite(live) ? live : 0.0d;
     }
 
-    private static double topPlaneOffset(BlockState ownerState) {
+    public static double topPlaneOffset(BlockState ownerState) {
         if (ownerState.getBlock() instanceof SlabBlock && ownerState.contains(SlabBlock.TYPE)) {
             return ownerState.get(SlabBlock.TYPE) == SlabType.BOTTOM ? 0.5d : 1.0d;
         }
         return 1.0d;
     }
 
-    private static double bottomPlaneOffset(BlockState ownerState) {
+    public static double bottomPlaneOffset(BlockState ownerState) {
         if (ownerState.getBlock() instanceof SlabBlock && ownerState.contains(SlabBlock.TYPE)) {
             return ownerState.get(SlabBlock.TYPE) == SlabType.TOP ? 0.5d : 0.0d;
         }
