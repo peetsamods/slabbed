@@ -41,8 +41,9 @@ public final class SlabbedClient {
         SlabbedDebugCommands.register();
         // Two UNBOUND key mappings for the manual height nudge, registered on the mod bus event.
         ManualDyKeybind.init(modEventBus);
+        IssueReportClient.init();
         ModLoadingContext.get().getActiveContainer().registerExtensionPoint(IConfigScreenFactory.class,
-                (container, parent) -> new SlabbedSettingsScreen());
+                (container, parent) -> new SlabbedSettingsScreen(parent));
     }
 
     private static void initDyFingerprintDump() {

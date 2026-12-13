@@ -72,6 +72,13 @@ public final class ManualDyKeybind {
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> tick(Minecraft.getInstance()));
     }
 
+    static net.minecraft.network.chat.Component binding(boolean up) {
+        KeyMapping mapping = up ? raise : lower;
+        return mapping == null || mapping.isUnbound()
+                ? net.minecraft.network.chat.Component.translatable("slabbed.settings.unbound")
+                : mapping.getTranslatedKeyMessage();
+    }
+
     private static void tick(Minecraft client) {
         if (lower == null || raise == null) {
             return;

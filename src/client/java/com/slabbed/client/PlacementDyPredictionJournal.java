@@ -385,7 +385,8 @@ public final class PlacementDyPredictionJournal {
         if (view instanceof ClientLevel level) {
             return SlabAnchorAttachment.rawPlacementDyFact(level, pos);
         }
-        ClientLevel level = Minecraft.getInstance().level;
+        Minecraft client = Minecraft.getInstance();
+        ClientLevel level = client == null ? null : client.level;
         return level == null
                 ? SlabAnchorAttachment.PlacementDyFact.absent()
                 : SlabAnchorAttachment.rawPlacementDyFact(level, pos);

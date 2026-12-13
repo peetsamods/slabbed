@@ -771,3 +771,11 @@ publishing {
     repositories {
     }
 }
+
+tasks.named("check").configure { dependsOn("testIssueReporting") }
+
+tasks.register("testIssueReporting", Exec) {
+    group = "verification"
+    description = "Verify local report review and opt-in diagnostics."
+    commandLine "bash", rootProject.file("tools/test-issue-reporting.sh").absolutePath
+}
