@@ -5,6 +5,7 @@ import com.slabbed.anchor.ClientRenderDyPrediction;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.anchor.SlabPlacementHeightAttachment;
 import com.slabbed.compat.CompatHooks;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
@@ -1670,7 +1671,7 @@ public final class SlabSupport {
                 || depth > supportResolveDepthLimit()) {
             return context.answer(Double.NaN, SUPPORT_RESULT_UNKNOWN);
         }
-        if (!context.enter(supportPos)) {
+        if (!context.enter(world, supportPos)) {
             return context.answer(Double.NaN, SUPPORT_RESULT_UNKNOWN);
         }
         try {
@@ -2186,6 +2187,8 @@ public final class SlabSupport {
     private static final class SupportResolutionContext {
         private final long[] activePositions = new long[SUPPORT_RESOLVE_DEPTH_CEILING + 2];
         private final BlockPos.MutableBlockPos neighborProbe = new BlockPos.MutableBlockPos();
+        private final LongOpenHashSet ordinaryColumnCells = new LongOpenHashSet();
+        private ServerLevel columnWorld;
         private int size;
         private int lastResultKind = SUPPORT_RESULT_UNKNOWN;
 
@@ -2199,9 +2202,12 @@ public final class SlabSupport {
             return false;
         }
 
-        private boolean enter(BlockPos pos) {
+        private boolean enter(BlockGetter world, BlockPos pos) {
             if (size >= activePositions.length || contains(pos)) {
                 return false;
+            }
+            if (size == 0 && world instanceof ServerLevel level && level.getServer().isSameThread()) {
+                columnWorld = level;
             }
             activePositions[size++] = pos.asLong();
             return true;
@@ -2211,6 +2217,14 @@ public final class SlabSupport {
             if (size > 0) {
                 size--;
             }
+            if (size == 0 && columnWorld != null) {
+                ordinaryColumnCells.clear();
+                columnWorld = null;
+            }
+        }
+
+        private LongOpenHashSet ordinaryColumnCells(BlockGetter world) {
+            return world == columnWorld ? ordinaryColumnCells : null;
         }
 
         private double answer(double value, int resultKind) {
@@ -4572,8 +4586,17 @@ public final class SlabSupport {
      * {@link #MAX_CHAIN_DEPTH}.
      */
     private static boolean hasSlabInColumn(BlockGetter world, BlockPos pos) {
+        // Nested seat resolution walks overlapping columns. Remember only cells that let the
+        // walk continue, and only until the outer server-thread seat query returns. Each walk
+        // still has its own depth bound, and slab and anchor decisions are read normally.
+        LongOpenHashSet ordinaryCells = SUPPORT_RESOLUTION_CONTEXT.get().ordinaryColumnCells(world);
         BlockPos cursor = pos.below();
         for (int i = 0; i < MAX_CHAIN_DEPTH; i++) {
+            long packed = ordinaryCells == null ? 0L : cursor.asLong();
+            if (ordinaryCells != null && ordinaryCells.contains(packed)) {
+                cursor = cursor.below();
+                continue;
+            }
             BlockState cur = world.getBlockState(cursor);
             if (isBottomSlab(cur)) {
                 return true;
@@ -4587,6 +4610,9 @@ public final class SlabSupport {
             }
             if (cur.isAir() || cur.getBlock() instanceof SlabBlock || isThinTopLayer(cur)) {
                 return false;
+            }
+            if (ordinaryCells != null) {
+                ordinaryCells.add(packed);
             }
             cursor = cursor.below();
         }
