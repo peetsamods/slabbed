@@ -14,30 +14,43 @@ public class Slabbed implements ModInitializer {
     @Override
     public void onInitialize() {
         LOGGER.info("Slabbed initialized");
+        com.slabbed.config.SlabbedConfig.init();
+        net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.serverboundPlay().register(
+                com.slabbed.network.ManualDyAdjustPayload.TYPE, com.slabbed.network.ManualDyAdjustPayload.CODEC);
+        com.slabbed.network.ManualDyAdjustServer.registerReceiver();
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register(
+                (handler, server) -> com.slabbed.network.ManualDyAdjustServer.clearPlayer(handler.player));
+        com.slabbed.mixed.MixedSlabs.register();
+        net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.clientboundPlay().register(
+                com.slabbed.network.SlabStackingSettingPayload.TYPE,
+                com.slabbed.network.SlabStackingSettingPayload.CODEC);
+        net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.clientboundPlay().register(
+                com.slabbed.network.PlacementRulesPayload.TYPE, com.slabbed.network.PlacementRulesPayload.CODEC);
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register(
+                (handler, sender, server) -> com.slabbed.network.PlacementRulesPayload.send(handler.player));
         com.slabbed.anchor.SlabAnchorAttachment.register();
-        // /slabrig — the standard live-test rig builder. Dev tooling that SHIPS in every jar (present,
-        // behaviour-neutral until invoked, op-gated). Server command: it authors real block state and
-        // genuine anchor attachments, so it registers unconditionally here (mirrors the always-on
-        // client /slabdev registration), NOT behind the dev-environment gate below.
-        com.slabbed.command.SlabRigCommand.register();
-        // /slabkit + /slabcheck — the rest of the live-test cockpit (same op-gated, ships-in-every-jar
-        // convention as /slabrig): /slabkit fills the inventory with one representative per category,
-        // /slabcheck scans for placed cells whose height has drifted from its stored placement value.
-        com.slabbed.command.SlabKitCommand.register();
-        com.slabbed.command.SlabCheckCommand.register();
+        net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.serverboundPlay().register(
+                com.slabbed.network.PlacementDyPredictionEnvelopePayload.TYPE,
+                com.slabbed.network.PlacementDyPredictionEnvelopePayload.CODEC);
+        net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.clientboundPlay().register(
+                com.slabbed.network.PlacementDyCorrectionPayload.TYPE,
+                com.slabbed.network.PlacementDyCorrectionPayload.CODEC);
+        com.slabbed.network.PlacementDyCorrectionServer.registerReceiver();
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register(
+                (handler, server) -> com.slabbed.network.PlacementDyCorrectionServer.clearPlayer(handler.player));
         // Recorder break capture (TEST (3)-triage upgrade): the recorder was break-blind — it caused
         // the "data-destructive downgrade" false alarm, and the maintainer's tower-churn "jumping when I break
         // things" report left ZERO rows. Observation only: the handler must ALWAYS return true (never
         // cancel the break), and gates on the recorder flag in one volatile read.
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.register(
                 (world, player, pos, state, blockEntity) -> {
-                    if (com.slabbed.util.LiveCursorIntentRecorder.enabled()) {
-                        com.slabbed.util.LiveCursorIntentRecorder.recordBreakEvent(world, pos, state,
+                    if (com.slabbed.util.SlabbedDiagnosticsBridge.enabled()) {
+                        com.slabbed.util.SlabbedDiagnosticsBridge.recordBreakEvent(world, pos, state,
                                 player == null ? "none" : player.getName().getString());
                         // Phase 1.5: breaks reshuffle neighbor dys — classify the neighborhood's
                         // ensemble coherence (TEST (6): 40/94 breaks touched lowered geometry with
                         // zero measurement).
-                        com.slabbed.util.SlabModelStaleSentinel.armBreakNeighborhood(
+                        com.slabbed.util.SlabbedDiagnosticsBridge.armBreakNeighborhood(
                                 world, pos, world.getGameTime());
                     }
                     return true;
@@ -50,6 +63,23 @@ public class Slabbed implements ModInitializer {
     private static void initDevFeatures() {
         registerDevHook("com.slabbed.dev.SlabbedDevCommands", "register");
         registerDevHook("com.slabbed.dev.SlabbedLab", "register");
+        // The /slabrig live-test rig family is DEV-ONLY (the maintainer's release-allowlist ruling: the
+        // ships-in-every-jar standing rule covers /slabdy and /slabdev, NOT the rig). Registration
+        // is gated here so none of the rig's unconditional hooks (server tick, lifecycle,
+        // entity load/unload, the ALLOW_LOAD spawn veto, reconstruction disk reads and world-save
+        // writes) can run in a release launch; the classes are also excluded from the release
+        // artifacts (see releaseArtifactExclusions in build.gradle). runGameTest is a dev
+        // environment, so the rig gametests still exercise the real registration path —
+        // SlabRigCommandSmokeTest executes /slabrig through the PRODUCTION dispatcher and fails
+        // if this gate ever stops firing there. Same reflective-hook pattern as the dev hooks
+        // above (proven structure on the 1.21.11 line): the release Slabbed.class keeps no hard
+        // link to classes that are absent from the release jar.
+        registerDevHook("com.slabbed.command.SlabRigCommand", "register");
+        registerDevHook("com.slabbed.command.SlabKitCommand", "register");
+        registerDevHook("com.slabbed.command.SlabCheckCommand", "register");
+        // /slabbedver has none of the rig's unconditional hooks (executes(...) only), but it lives
+        // in the same package so the SAME exclusion glob keeps it out of both release artifacts.
+        registerDevHook("com.slabbed.command.SlabbedVerCommand", "register");
     }
 
     private static void registerDevHook(String className, String methodName) {

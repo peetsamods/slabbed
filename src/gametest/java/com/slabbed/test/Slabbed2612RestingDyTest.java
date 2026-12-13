@@ -21,7 +21,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.SlabType;
-import net.minecraft.world.level.block.state.properties.SpeleothemThickness;
+import net.minecraft.world.level.block.state.properties.DripstoneThickness;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -60,38 +60,23 @@ public final class Slabbed2612RestingDyTest {
     private static BlockState pointedDripstoneUpTip() {
         return Blocks.POINTED_DRIPSTONE.defaultBlockState()
                 .setValue(BlockStateProperties.VERTICAL_DIRECTION, Direction.UP)
-                .setValue(BlockStateProperties.SPELEOTHEM_THICKNESS, SpeleothemThickness.TIP);
+                .setValue(BlockStateProperties.DRIPSTONE_THICKNESS, DripstoneThickness.TIP);
     }
 
     private static BlockState pointedDripstoneDownBase() {
         return Blocks.POINTED_DRIPSTONE.defaultBlockState()
                 .setValue(BlockStateProperties.VERTICAL_DIRECTION, Direction.DOWN)
-                .setValue(BlockStateProperties.SPELEOTHEM_THICKNESS, SpeleothemThickness.BASE);
+                .setValue(BlockStateProperties.DRIPSTONE_THICKNESS, DripstoneThickness.BASE);
     }
 
     private static BlockState pointedDripstoneDownTip() {
         return Blocks.POINTED_DRIPSTONE.defaultBlockState()
                 .setValue(BlockStateProperties.VERTICAL_DIRECTION, Direction.DOWN)
-                .setValue(BlockStateProperties.SPELEOTHEM_THICKNESS, SpeleothemThickness.TIP);
+                .setValue(BlockStateProperties.DRIPSTONE_THICKNESS, DripstoneThickness.TIP);
     }
 
-    private static BlockState sulfurSpikeUpTip() {
-        return Blocks.SULFUR_SPIKE.defaultBlockState()
-                .setValue(BlockStateProperties.VERTICAL_DIRECTION, Direction.UP)
-                .setValue(BlockStateProperties.SPELEOTHEM_THICKNESS, SpeleothemThickness.TIP);
-    }
 
-    private static BlockState sulfurSpikeDownBase() {
-        return Blocks.SULFUR_SPIKE.defaultBlockState()
-                .setValue(BlockStateProperties.VERTICAL_DIRECTION, Direction.DOWN)
-                .setValue(BlockStateProperties.SPELEOTHEM_THICKNESS, SpeleothemThickness.BASE);
-    }
 
-    private static BlockState sulfurSpikeDownTip() {
-        return Blocks.SULFUR_SPIKE.defaultBlockState()
-                .setValue(BlockStateProperties.VERTICAL_DIRECTION, Direction.DOWN)
-                .setValue(BlockStateProperties.SPELEOTHEM_THICKNESS, SpeleothemThickness.TIP);
-    }
 
     private static double dy(ServerLevel level, GameTestHelper helper, BlockPos rel) {
         BlockPos abs = helper.absolutePos(rel);
@@ -312,86 +297,7 @@ public final class Slabbed2612RestingDyTest {
         helper.succeed();
     }
 
-    @GameTest(structure = "fabric-gametest-api-v1:empty")
-    public void upwardSulfurSpikeOnBottomSlabLowersHalf(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        BlockPos slab = new BlockPos(2, 1, 2);
-        BlockPos obj = new BlockPos(2, 2, 2);
 
-        helper.setBlock(slab, bottomSlab());
-        helper.setBlock(obj, sulfurSpikeUpTip());
-
-        BlockPos abs = helper.absolutePos(obj);
-        BlockState actual = level.getBlockState(abs);
-        if (!actual.is(Blocks.SULFUR_SPIKE)) {
-            throw helper.assertionException(obj,
-                    "SETUP: upward sulfur spike did not survive on a bottom slab; got "
-                            + actual.getBlock().getName().getString());
-        }
-
-        expect(helper, level, obj, -0.5,
-                "upward sulfur spike on a bottom slab must lower -0.5 like a floor speleothem");
-
-        VoxelShape outline = actual.getShape(level, abs, CollisionContext.empty());
-        if (outline.isEmpty()) {
-            throw helper.assertionException(obj,
-                    "upward sulfur spike outline must remain targetable after lowering");
-        }
-        double minY = outline.min(Direction.Axis.Y);
-        if (minY >= -EPS) {
-            throw helper.assertionException(obj,
-                    "upward sulfur spike outline did not follow the lowered body; minY=" + minY);
-        }
-
-        helper.succeed();
-    }
-
-    @GameTest(structure = "fabric-gametest-api-v1:empty")
-    public void loweredSulfurSpikeLowerBodyHasVisibleOwnerRescue(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        BlockPos slab = new BlockPos(2, 1, 2);
-        BlockPos obj = new BlockPos(2, 2, 2);
-
-        helper.setBlock(slab, bottomSlab());
-        helper.setBlock(obj, sulfurSpikeUpTip());
-
-        BlockPos abs = helper.absolutePos(obj);
-        BlockState actual = level.getBlockState(abs);
-        expect(helper, level, obj, -0.5,
-                "SETUP: upward sulfur spike on a bottom slab must lower before testing target rescue");
-
-        Vec3 from = new Vec3(abs.getX() + 1.5d, abs.getY() - 0.25d, abs.getZ() + 0.5d);
-        Vec3 to = new Vec3(abs.getX() - 0.5d, abs.getY() - 0.25d, abs.getZ() + 0.5d);
-        VoxelShape outline = actual.getShape(level, abs, CollisionContext.empty());
-        BlockHitResult directHit = outline.clip(from, to, abs);
-        if (directHit == null || !directHit.getBlockPos().equals(abs)) {
-            throw helper.assertionException(obj,
-                    "SETUP: direct outline ray must hit the lowered sulfur spike lower body");
-        }
-
-        BlockHitResult worldHit = level.clip(new ClipContext(
-                from,
-                to,
-                ClipContext.Block.OUTLINE,
-                ClipContext.Fluid.NONE,
-                CollisionContext.empty()));
-        if (worldHit.getType() == HitResult.Type.BLOCK && worldHit.getBlockPos().equals(abs)) {
-            helper.succeed();
-            return;
-        }
-
-        if (!SlabSupport.isBeta35SlabHeightVisibleOwnerObject(level, abs, actual)) {
-            String worldHitDesc = worldHit.getType() == HitResult.Type.BLOCK
-                    ? worldHit.getBlockPos().toShortString()
-                    : worldHit.getType().name();
-            throw helper.assertionException(obj,
-                    "P26-4/P26-5: lowered sulfur spike lower-body ray is hittable directly, but vanilla world clip resolved "
-                            + worldHitDesc
-                            + "; it must qualify for the visible-owner retarget family so client crosshair ownership can rescue it");
-        }
-
-        helper.succeed();
-    }
 
     @GameTest(structure = "fabric-gametest-api-v1:empty")
     public void downwardPointedDripstoneChainFollowsLoweredCeilingSupport(GameTestHelper helper) {
@@ -418,31 +324,19 @@ public final class Slabbed2612RestingDyTest {
         helper.succeed();
     }
 
-    @GameTest(structure = "fabric-gametest-api-v1:empty")
-    public void downwardSulfurSpikeChainFollowsLoweredCeilingSupport(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        BlockPos temporarySlab = new BlockPos(2, 3, 2);
-        BlockPos support = new BlockPos(2, 4, 2);
-        BlockPos upper = new BlockPos(2, 3, 2);
-        BlockPos lower = new BlockPos(2, 2, 2);
 
-        helper.setBlock(temporarySlab, bottomSlab());
-        helper.setBlock(support, Blocks.OAK_PLANKS.defaultBlockState());
-        BlockPos supportAbs = helper.absolutePos(support);
-        SlabAnchorAttachment.addAnchor(level, supportAbs, level.getBlockState(supportAbs));
-        expect(helper, level, support, -0.5,
-                "SETUP: ceiling support must be anchored lowered before hanging chained sulfur spike");
-
-        helper.setBlock(upper, sulfurSpikeDownBase());
-        helper.setBlock(lower, sulfurSpikeDownTip());
-
-        expect(helper, level, upper, -0.5,
-                "P26 chained sulfur spike upper segment must follow the lowered ceiling support");
-        expect(helper, level, lower, -0.5,
-                "P26 chained sulfur spike lower segment must inherit the same lowered ceiling support dy");
-        helper.succeed();
-    }
-
+    /**
+     * The chain assertion here was reversed under a live ruling (maintainer, 2026-09-01): a chain
+     * under an ORDINARY (non-slab) lowered cap follows that cap exactly, same as the dripstone
+     * hanging below it. Before the ruling the chain alone stayed at grid height while everything
+     * it carried correctly dropped, so the cap's lowered box visually descended into the chain's
+     * un-lowered top segment.
+     *
+     * <p>Untouched by the ruling: a TOP/DOUBLE-slab cap's chain still hangs at grid height while
+     * flush (the ceiling-bridge column rows) — that is a separate, still-valid ruling backed by a
+     * dedicated client bridge model that closes the gap for the slab case specifically. An
+     * ordinary cap has no such model, so leaving its chain ungrounded left a real gap.
+     */
     @GameTest(structure = "fabric-gametest-api-v1:empty")
     public void downwardPointedDripstoneUnderIronChainFollowsLoweredCeilingSupport(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -461,37 +355,17 @@ public final class Slabbed2612RestingDyTest {
         helper.setBlock(chain, yChain());
         helper.setBlock(dripstone, pointedDripstoneDownBase());
 
-        expect(helper, level, chain, 0.0,
-                "CONTROL: iron chain under a lowered support keeps its own grid-height chain behavior");
+        expect(helper, level, chain, -0.5,
+                "maintainer ruling, 2026-09-01: a chain under an ordinary lowered cap follows it exactly");
         expect(helper, level, dripstone, -0.5,
                 "P26 chained pointed dripstone under an iron chain must inherit the lowered ceiling support dy");
         helper.succeed();
     }
 
-    @GameTest(structure = "fabric-gametest-api-v1:empty")
-    public void downwardSulfurSpikeUnderIronChainFollowsLoweredCeilingSupport(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        BlockPos temporarySlab = new BlockPos(2, 4, 2);
-        BlockPos support = new BlockPos(2, 5, 2);
-        BlockPos chain = new BlockPos(2, 4, 2);
-        BlockPos spike = new BlockPos(2, 3, 2);
-
-        helper.setBlock(temporarySlab, bottomSlab());
-        helper.setBlock(support, Blocks.OAK_PLANKS.defaultBlockState());
-        BlockPos supportAbs = helper.absolutePos(support);
-        SlabAnchorAttachment.addAnchor(level, supportAbs, level.getBlockState(supportAbs));
-        expect(helper, level, support, -0.5,
-                "SETUP: ceiling support must be anchored lowered before iron-chain sulfur spike");
-
-        helper.setBlock(chain, yChain());
-        helper.setBlock(spike, sulfurSpikeDownBase());
-
-        expect(helper, level, chain, 0.0,
-                "CONTROL: iron chain under a lowered support keeps its own grid-height chain behavior");
-        expect(helper, level, spike, -0.5,
-                "P26 chained sulfur spike under an iron chain must inherit the lowered ceiling support dy");
-        helper.succeed();
-    }
+    /**
+     * Chain assertion reversed under the same live ruling as the dripstone row above (maintainer,
+     * 2026-09-01): a chain under an ordinary lowered cap follows that cap exactly.
+     */
 
     @GameTest(structure = "fabric-gametest-api-v1:empty")
     public void downwardPointedDripstoneColumnUnderCeilingBridgedChainStaysFlush(GameTestHelper helper) {
@@ -514,26 +388,6 @@ public final class Slabbed2612RestingDyTest {
         helper.succeed();
     }
 
-    @GameTest(structure = "fabric-gametest-api-v1:empty")
-    public void downwardSulfurSpikeColumnUnderCeilingBridgedChainStaysFlush(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        BlockPos chain = new BlockPos(2, 4, 2);
-        BlockPos upper = new BlockPos(2, 3, 2);
-        BlockPos lower = new BlockPos(2, 2, 2);
-
-        helper.setBlock(chain.above(), topSlab());
-        helper.setBlock(chain, yChain());
-        helper.setBlock(upper, sulfurSpikeDownBase());
-        helper.setBlock(lower, sulfurSpikeDownTip());
-
-        expect(helper, level, chain, 0.0,
-                "SETUP: direct Y-chain under a top slab hangs flush (D2 flush-ceiling ruling)");
-        expect(helper, level, upper, 0.0,
-                "P26 ceiling-bridged sulfur spike upper segment follows the visible chain bottom");
-        expect(helper, level, lower, 0.0,
-                "P26 ceiling-bridged sulfur spike lower segment must not rise into the upper segment");
-        helper.succeed();
-    }
 
     @GameTest(structure = "fabric-gametest-api-v1:empty")
     public void downwardPointedDripstoneColumnUnderTopSlabKeepsDescendantsGridHeight(GameTestHelper helper) {
@@ -552,22 +406,6 @@ public final class Slabbed2612RestingDyTest {
         helper.succeed();
     }
 
-    @GameTest(structure = "fabric-gametest-api-v1:empty")
-    public void downwardSulfurSpikeColumnUnderTopSlabKeepsDescendantsGridHeight(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        BlockPos upper = new BlockPos(2, 3, 2);
-        BlockPos lower = new BlockPos(2, 2, 2);
-
-        helper.setBlock(upper.above(), topSlab());
-        helper.setBlock(upper, sulfurSpikeDownBase());
-        helper.setBlock(lower, sulfurSpikeDownTip());
-
-        expect(helper, level, upper, 0.0,
-                "SETUP: direct downward sulfur-spike segment under a top slab hangs flush (D2 ruling)");
-        expect(helper, level, lower, 0.0,
-                "P26 chained sulfur-spike descendant must stay grid-height, not merge into the raised segment");
-        helper.succeed();
-    }
 
     // ── ceiling-hung decorations directly under a TOP slab → FLUSH 0.0 (D2 2026-07-03 ruling) ─────
 
@@ -592,23 +430,40 @@ public final class Slabbed2612RestingDyTest {
         helper.succeed();
     }
 
-    // ── thin top layers must NOT lower (stay 0.0) ─────────────────────────────────────────────────
+    // ── eligibility follows BEHAVIOUR, not block class (LAW 2) ────────────────────────────────────
 
+    /**
+     * Weather-deposited surface fill stays flush; everything else seats on its support.
+     *
+     * <p>This pair used to assert that BOTH snow and carpet stay flush, because eligibility was a
+     * block-class list. That was the LAW 2 violation: carpet is player-placed, never weather-deposited,
+     * so the hazard that justifies excluding snow never applied to it — and excluding it only made a
+     * carpet float half a block above the lowered block it lies on. Ruling of record: maintainer,
+     * 2026-08-20.
+     *
+     * <p>Read both rows together — they are the boundary. Snow flush alone would pass a predicate
+     * that excludes everything; carpet seated alone would pass one that excludes nothing.
+     */
     @GameTest(structure = "fabric-gametest-api-v1:empty")
-    public void thinLayersOnBottomSlabStayFlush(GameTestHelper helper) {
+    public void weatherFillStaysFlushWhilePlacedLayersSeat(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos slab = new BlockPos(2, 1, 2);
         BlockPos obj = new BlockPos(2, 2, 2);
-        BlockState[] states = {
-                Blocks.SNOW.defaultBlockState(),          // snow LAYER (layers=1 default)
-                Blocks.MOSS_CARPET.defaultBlockState()
-        };
-        for (BlockState s : states) {
-            helper.setBlock(slab, bottomSlab());
-            helper.setBlock(obj, s);
-            expect(helper, level, obj, 0.0, s.getBlock().getName().getString() + " (thin layer) must stay flush 0.0");
-            clear(helper, obj, slab);
-        }
+
+        // Weather lays this across whole biomes; lowering it would tear a step through terrain the
+        // player never placed.
+        helper.setBlock(slab, bottomSlab());
+        helper.setBlock(obj, Blocks.SNOW.defaultBlockState());
+        expect(helper, level, obj, 0.0, "a snow layer is weather-deposited fill and must stay flush 0.0");
+        clear(helper, obj, slab);
+
+        // Player-placed: it seats on the surface it lies on, like anything else.
+        helper.setBlock(slab, bottomSlab());
+        helper.setBlock(obj, Blocks.MOSS_CARPET.defaultBlockState());
+        expect(helper, level, obj, -0.5,
+                "carpet is player-placed, so it seats on the slab it lies on instead of floating above it");
+        clear(helper, obj, slab);
+
         helper.succeed();
     }
 
@@ -666,7 +521,7 @@ public final class Slabbed2612RestingDyTest {
         Block[] slabs = {
                 Blocks.OAK_SLAB, Blocks.COBBLESTONE_SLAB, Blocks.SANDSTONE_SLAB, Blocks.BRICK_SLAB,
                 Blocks.NETHER_BRICK_SLAB, Blocks.QUARTZ_SLAB, Blocks.PRISMARINE_SLAB,
-                Blocks.DEEPSLATE_TILE_SLAB, Blocks.CUT_COPPER_SLAB.weathering().unaffected()
+                Blocks.DEEPSLATE_TILE_SLAB, Blocks.CUT_COPPER_SLAB
         };
         for (Block sb : slabs) {
             helper.setBlock(slab, sb.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM));
@@ -753,13 +608,13 @@ public final class Slabbed2612RestingDyTest {
     // ── bed either-half coordination: head-on-slab lowers BOTH; bed on a top slab stays flush ──────
 
     private static BlockState bedFoot() {
-        return Blocks.BED.red().defaultBlockState()
+        return Blocks.RED_BED.defaultBlockState()
                 .setValue(BlockStateProperties.BED_PART, BedPart.FOOT)
                 .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
     }
 
     private static BlockState bedHead() {
-        return Blocks.BED.red().defaultBlockState()
+        return Blocks.RED_BED.defaultBlockState()
                 .setValue(BlockStateProperties.BED_PART, BedPart.HEAD)
                 .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
     }

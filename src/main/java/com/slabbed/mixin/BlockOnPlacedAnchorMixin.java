@@ -26,14 +26,12 @@ public abstract class BlockOnPlacedAnchorMixin {
                                           LivingEntity placer, ItemStack stack,
                                           CallbackInfo ci) {
         SlabAnchorAttachment.addAnchor(world, pos, state);
-        // FREEZE-ON-PLACE (the maintainer's law): lock this placement's height so it never autonomously
+        // FREEZE-ON-PLACE (LAW 1 (the placement law)): lock this placement's height so it never autonomously
         // pops afterwards — a lowered piece freezes its anchor (can't pop up when a source is
         // removed), and a flat structural piece records FROZEN_FLAT (a slab placed under/beside it
         // later can't pull it down). No-op for decorative followers and non-structural blocks.
         SlabAnchorAttachment.freezeLoweredOnPlace(world, pos, state);
-        // FROZEN-DY (LAW.md restoration, Step 0): capture the exact height this placement landed at,
-        // AFTER the markers above, so every later read returns it verbatim. The read short-circuit is
-        // flag-gated (-Dslabbed.frozenDy), so this is a no-op store until the switch is on.
-        SlabAnchorAttachment.capturePlacementDy(world, pos, state);
+        // C3 owns the sole initial placement-dy publication after every legacy marker author has
+        // returned normally. Keep only the two compatibility marker authors at this seam.
     }
 }

@@ -5,7 +5,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.util.BuildStamp;
-import com.slabbed.util.LiveCursorIntentRecorder;
+import com.slabbed.util.SlabbedDiagnosticsBridge;
 import com.slabbed.util.SlabSupport;
 import com.slabbed.util.SlabTestKit;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -97,8 +97,9 @@ import java.nio.file.Path;
  * overwrite direct clear-owned cells), refuse to build below the world's minimum build height,
  * pre-clean every exact clear-owned cell's Slabbed attachments (flag-2 {@code setBlock} does NOT fire
  * the removal hook, so a rig authored over stale markers would be "haunted" — its sign would lie), and read back
- * {@link SlabSupport#getYOffset} after authoring so a rig that does not measure what its sign says
- * warns in red instead of reporting success.
+ * {@link SlabSupport#getUnstoredYOffset} after authoring (scenery is written directly and stores no
+ * placement fact, so the placement-time reading is the only honest oracle for it) so a rig that does not
+ * measure what its sign says warns in red instead of reporting success.
  */
 public final class SlabRigCommand {
 
@@ -180,14 +181,8 @@ public final class SlabRigCommand {
      * player UUID and dimension id match.
      */
     private static final Map<RigKey, RigManifest> LAST_MANIFEST = new ConcurrentHashMap<>();
-    /** Development-only deterministic fault injection, keyed to the exact command session/case. */
-    private static final Map<RigKey, CasePostUseTestHook> CASE_POST_USE_TEST_HOOKS =
-            new ConcurrentHashMap<>();
     private static final UUID CONSOLE_KEY = new UUID(0L, 0L);
     private static boolean lifecycleHookRegistered;
-
-    private record CasePostUseTestHook(String caseId, Runnable hook) {
-    }
 
     /** Identity of a remembered rig: actual server session, player, and dimension. */
     private static final class RigKey {
@@ -295,21 +290,6 @@ public final class SlabRigCommand {
             changed = Set.copyOf(changed);
             changes = List.copyOf(changes);
         }
-    }
-
-    /** Exact result of the real useOn seam; public only for the same-count vanish GameTest. */
-    public record CasePlacementProbeForTests(
-            String interactionResult,
-            boolean interactionConsumesAction,
-            String stackItemBefore,
-            int stackBefore,
-            String stackItemAfter,
-            int stackAfter,
-            boolean persistentSubjectPresent,
-            int observedChangeCount,
-            String outcome,
-            String error,
-            boolean outsideEffect) {
     }
 
     /** Exact mutation/ownership record. Bounds are derived display metadata only. */
@@ -489,18 +469,20 @@ public final class SlabRigCommand {
                                         .then(Commands.literal("clear")
                                                 .executes(SlabRigHangingDirectExecutor::clear))
                                         .then(Commands.argument("route_index",
-                                                        IntegerArgumentType.integer(6143, 6143))
+                                                        IntegerArgumentType.integer(6137, 6137))
                                                 .then(Commands.literal("topology")
                                                         .then(Commands.argument("topology_index",
                                                                         IntegerArgumentType.integer(42, 42))
                                                                 .then(Commands.literal("paintings")
                                                                         .then(Commands.argument("selector_page",
-                                                                                        IntegerArgumentType.integer(1, 1))
+                                                                                        IntegerArgumentType.integer(1, 4))
                                                                                 .executes(ctx ->
-                                                                                        SlabRigHangingDirectExecutor.start(ctx, false))
+                                                                                        SlabRigHangingDirectExecutor.start(ctx,
+                                                                                                IntegerArgumentType.getInteger(ctx, "selector_page"), false))
                                                                                 .then(Commands.literal("force")
                                                                                         .executes(ctx ->
-                                                                                                SlabRigHangingDirectExecutor.start(ctx, true))))))))))
+                                                                                                SlabRigHangingDirectExecutor.start(ctx,
+                                                                                                        IntegerArgumentType.getInteger(ctx, "selector_page"), true))))))))))
                         .then(Commands.literal("cases")
                                 .executes(ctx -> cases(ctx, 1, false))
                                 .then(Commands.literal("force")
@@ -626,7 +608,7 @@ public final class SlabRigCommand {
         source.sendSuccess(() -> Component.literal(
                 "[slabrig] usage: /slabrig <tower [force]|tower <n> [height] [force]|rows [n] [force]"
                         + "|mega [n] [force]|platform [y] [force]|stacks [max_length] [page] [force]"
-                        + "|catalog|hangs catalog|hangs direct <6143 topology 42 paintings 1 [force]"
+                        + "|catalog|hangs catalog|hangs direct <6137 topology 42 paintings <1..4> [force]"
                         + "|status|resume|clear>|cases [page|resume] [force]|status|clear>\n"
                         + "  tower [force]           — compound-visible -1.0 marked tower\n"
                         + "  tower <n> [h] [force]   — n alternating deep-stack towers (default n="
@@ -639,8 +621,8 @@ public final class SlabRigCommand {
                         + "  stacks [m] [p] [force]  — exact 4x4 page of all S/B words through length m (default 5)\n"
                         + "  catalog                 — write the exact runtime item/category/topology catalog\n"
                         + "  hangs catalog           — world-free exact hanging catalog + live painting registry export\n"
-                        + "  hangs direct 6143 topology 42 paintings 1 [force]\n"
-                        + "                          — durable TEST 19 SBSBS/painting page; exact lifecycle evidence\n"
+                        + "  hangs direct 6137 topology 42 paintings <1..4> [force]\n"
+                        + "                          — durable TEST 19 SBSBS/painting pages; exact lifecycle evidence\n"
                         + "  hangs direct <status|resume|clear> — inspect, continue, or exact-clear that page\n"
                         + "  cases [p|resume] [force]— 4 items x 4 topologies from the exhaustive BlockItem case space\n"
                         + "  status                  — show the exact tracked manifest and structural state\n"
@@ -1358,8 +1340,8 @@ public final class SlabRigCommand {
             ItemStack stack = new ItemStack(item);
             player.setItemInHand(InteractionHand.MAIN_HAND, stack);
             Vec3 hit = Vec3.atCenterOf(clicked).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5);
-            LiveCursorIntentRecorder.withActionOrigin(
-                    LiveCursorIntentRecorder.ActionOrigin.AUTO_USEON_PROXY,
+            SlabbedDiagnosticsBridge.withActionOrigin(
+                    SlabbedDiagnosticsBridge.AUTO_USEON_PROXY,
                     () -> stack.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND,
                             new BlockHitResult(hit, face, clicked, false))));
         } catch (RuntimeException e) {
@@ -1571,7 +1553,7 @@ public final class SlabRigCommand {
                         + " grid=4x4 row-major spacing=2 seed=standard_lowered_slab"
                         + " structural=" + completeFinal + "/" + entriesFinal
                         + " GAPs=" + gapsFinal + " OVERLAPs=" + overlapsFinal
-                        + " provenance=" + LiveCursorIntentRecorder.ActionOrigin.AUTO_USEON_PROXY.wireName()), false);
+                        + " provenance=" + SlabbedDiagnosticsBridge.AUTO_USEON_PROXY), false);
         return manifest.structurallyComplete ? 1 : 0;
     }
 
@@ -1840,10 +1822,9 @@ public final class SlabRigCommand {
                 }
 
                 Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(entry.definition.item().id()));
-                entry.actionOrigin = LiveCursorIntentRecorder.ActionOrigin.AUTO_USEON_PROXY.wireName();
+                entry.actionOrigin = SlabbedDiagnosticsBridge.AUTO_USEON_PROXY;
                 PlacementAttempt attempt = placeViaDetailed(world, player, item, entry.clicked,
-                        Direction.UP, entry.target, entry.effect, entry.guard, manifest,
-                        takeCasePostUseTestHook(source, entry.definition.id()));
+                        Direction.UP, entry.target, entry.effect, entry.guard, manifest);
                 entry.postActionStructure = observeCaseStructure(world, entry.plannedStructure);
                 String postActionRed = postActionTopologyRed(
                         entry.actualStructure, entry.postActionStructure);
@@ -1979,7 +1960,7 @@ public final class SlabRigCommand {
                         + " infraErrors=" + errorsFinal
                         + " frozenDy=" + manifest.caseFrozenDyEnabled
                         + " catalog=" + snapshot.catalogHash()
-                        + " provenance=" + LiveCursorIntentRecorder.ActionOrigin.AUTO_USEON_PROXY.wireName()
+                        + " provenance=" + SlabbedDiagnosticsBridge.AUTO_USEON_PROXY
                         + " playerProof=ABSENT"
                         + " resume=" + manifest.caseProgressNote
                         + " manifest=" + manifest.finalCaseArtifact), false);
@@ -2185,16 +2166,6 @@ public final class SlabRigCommand {
                                                       BlockPos clicked, Direction face, BlockPos target,
                                                       List<BlockPos> effectCells, List<BlockPos> guardCells,
                                                       RigManifest manifest) {
-        return placeViaDetailed(world, player, item, clicked, face, target, effectCells, guardCells,
-                manifest, () -> {
-                });
-    }
-
-    private static PlacementAttempt placeViaDetailed(ServerLevel world, Player player, Item item,
-                                                      BlockPos clicked, Direction face, BlockPos target,
-                                                      List<BlockPos> effectCells, List<BlockPos> guardCells,
-                                                      RigManifest manifest,
-                                                      Runnable afterUseBeforeObservation) {
         LinkedHashSet<BlockPos> observed = new LinkedHashSet<>(guardCells);
         observed.addAll(effectCells);
         LinkedHashMap<BlockPos, BlockState> before = new LinkedHashMap<>();
@@ -2214,20 +2185,12 @@ public final class SlabRigCommand {
         try {
             Vec3 hit = Vec3.atCenterOf(clicked).add(face.getStepX() * 0.5,
                     face.getStepY() * 0.5, face.getStepZ() * 0.5);
-            LiveCursorIntentRecorder.withActionOrigin(
-                    LiveCursorIntentRecorder.ActionOrigin.AUTO_USEON_PROXY,
+            SlabbedDiagnosticsBridge.withActionOrigin(
+                    SlabbedDiagnosticsBridge.AUTO_USEON_PROXY,
                     () -> result[0] = stack.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND,
                             new BlockHitResult(hit, face, clicked, false))));
         } catch (RuntimeException e) {
             error[0] = e.getClass().getName() + ":" + String.valueOf(e.getMessage());
-        }
-        try {
-            afterUseBeforeObservation.run();
-        } catch (RuntimeException e) {
-            if (error[0] == null) {
-                error[0] = "POST_USE_OBSERVATION_HOOK:" + e.getClass().getName()
-                        + ":" + String.valueOf(e.getMessage());
-            }
         }
         ItemStack afterStack = player.getItemInHand(InteractionHand.MAIN_HAND);
         String stackItemAfter = itemId(afterStack);
@@ -2272,59 +2235,6 @@ public final class SlabRigCommand {
         return new PlacementAttempt(changed, changes, result[0].toString(), result[0].consumesAction(),
                 stackItemBefore, stackBefore, stackItemAfter, stackAfter, persistentSubjectPresent,
                 error[0], outside);
-    }
-
-    private static Runnable takeCasePostUseTestHook(CommandSourceStack source, String caseId) {
-        RigKey key = keyFor(source);
-        CasePostUseTestHook candidate = CASE_POST_USE_TEST_HOOKS.get(key);
-        if (candidate != null && candidate.caseId().equals(caseId)
-                && CASE_POST_USE_TEST_HOOKS.remove(key, candidate)) {
-            return candidate.hook();
-        }
-        return () -> {
-        };
-    }
-
-    /**
-     * Executes the production proxy-use observation path without registering a command manifest.
-     * The post-use hook lets the GameTest remove a successfully placed subject before observation,
-     * reproducing the exact same-count vanish ambiguity that the manifest must classify as a red.
-     */
-    public static CasePlacementProbeForTests probeCasePlacementForTests(
-            ServerLevel world, Player player, Item item, BlockPos clicked, BlockPos target,
-            Runnable afterUseBeforeObservation) {
-        Objects.requireNonNull(afterUseBeforeObservation, "afterUseBeforeObservation");
-        ItemStack original = player.getMainHandItem().copy();
-        RigManifest manifest = new RigManifest(
-                new RigKey(world.getServer(), player.getUUID(), world.dimension()),
-                "case-placement-probe", clicked, Direction.SOUTH, 0, 0, 0, 0, 0);
-        PlacementAttempt attempt;
-        try {
-            attempt = placeViaDetailed(world, player, item, clicked, Direction.UP, target,
-                    List.copyOf(effectEnvelope(clicked, target)),
-                    List.copyOf(caseGuardEnvelope(target)), manifest, afterUseBeforeObservation);
-        } finally {
-            player.setItemInHand(InteractionHand.MAIN_HAND, original);
-        }
-        String outcome;
-        if (attempt.outsideEffect()) {
-            outcome = "ERROR_OUT_OF_EFFECT_ENVELOPE";
-        } else if (attempt.error() != null) {
-            outcome = "ERROR_EXCEPTION";
-        } else if (!attempt.persistentSubjectPresent()) {
-            outcome = classifyAbsentSubject(attempt.interactionConsumesAction(),
-                    attempt.stackItemBefore(), attempt.stackBefore(), attempt.stackItemAfter(),
-                    attempt.stackAfter(), !attempt.changes().isEmpty());
-        } else {
-            outcome = "PERSISTENT_SUBJECT";
-        }
-        CasePlacementProbeForTests probe = new CasePlacementProbeForTests(
-                attempt.interactionResult(), attempt.interactionConsumesAction(),
-                attempt.stackItemBefore(), attempt.stackBefore(), attempt.stackItemAfter(),
-                attempt.stackAfter(), attempt.persistentSubjectPresent(), attempt.changes().size(),
-                outcome, attempt.error(), attempt.outsideEffect());
-        clearExact(world, manifest);
-        return probe;
     }
 
     /**
@@ -2651,7 +2561,7 @@ public final class SlabRigCommand {
                 + " caseManifest=" + manifest.finalCaseArtifact
                 + " resume=" + manifest.caseProgressNote
                 + " playerProof=ABSENT")
-                + " provenance=" + LiveCursorIntentRecorder.ActionOrigin.AUTO_USEON_PROXY.wireName();
+                + " provenance=" + SlabbedDiagnosticsBridge.AUTO_USEON_PROXY;
     }
 
     public static int trackedSubjectSlotCountForTests(CommandSourceStack source) {
@@ -2671,21 +2581,8 @@ public final class SlabRigCommand {
                 ? null : SlabRigCasePageManifest.canonicalJson(manifest.finalCaseManifest);
     }
 
-    /** One-shot exact-case fault injection for post-use topology reconciliation GameTests. */
-    public static void installCasePostUseHookForTests(CommandSourceStack source, String caseId,
-                                                      Runnable hook) {
-        CASE_POST_USE_TEST_HOOKS.put(keyFor(source),
-                new CasePostUseTestHook(Objects.requireNonNull(caseId), Objects.requireNonNull(hook)));
-    }
-
-    /** Removes an unconsumed test hook after a failed/refused test setup. */
-    public static void clearCasePostUseHookForTests(CommandSourceStack source) {
-        CASE_POST_USE_TEST_HOOKS.remove(keyFor(source));
-    }
-
     private static void clearServerSession(MinecraftServer server) {
         LAST_MANIFEST.keySet().removeIf(key -> key.server == server);
-        CASE_POST_USE_TEST_HOOKS.keySet().removeIf(key -> key.server == server);
     }
 
     // ── footprint safety ──────────────────────────────────────────────────────
@@ -2837,18 +2734,26 @@ public final class SlabRigCommand {
 
     // ── self-verification (F4) ─────────────────────────────────────────────────
 
+    /**
+     * SCENERY ORACLE ONLY. These cells are authored by direct world writes and store no placement fact,
+     * so {@link SlabSupport#getYOffset} (which resolves a missing fact to a stable {@code 0.0}) made a
+     * correctly-built rig warn red about itself; the placement-time reading is their only honest oracle.
+     * Cells authored through the real placement path ({@link #placeVia}) carry a stored fact and must
+     * NOT use this helper — see {@link #reportTowerReadback}, {@link #observeCaseStructure}.
+     */
     private static void addIfMismatch(List<String> mismatches, ServerLevel world, BlockPos pos,
                                       double expected, String label) {
-        double got = SlabSupport.getYOffset(world, pos, world.getBlockState(pos));
+        double got = SlabSupport.getUnstoredYOffset(world, pos, world.getBlockState(pos));
         if (Math.abs(got - expected) > EPS) {
-            mismatches.add(label + " @" + pos.toShortString() + ": expected " + expected + " but read " + got);
+            mismatches.add(label + " @" + pos.toShortString() + ": expected " + expected
+                    + " but its placement reading is " + got);
         }
     }
 
     private static Component warn(String preset, BlockPos base, Direction facing, List<String> mismatches) {
         return Component.literal(
                 "[slabrig] " + preset + " built at " + base.toShortString() + " facing " + facing.getName()
-                        + " but it does NOT read what its sign says: " + String.join("; ", mismatches))
+                        + " but it does NOT measure what its sign says: " + String.join("; ", mismatches))
                 .withStyle(ChatFormatting.RED);
     }
 
@@ -2900,8 +2805,6 @@ public final class SlabRigCommand {
         }
         int before = LAST_MANIFEST.size();
         LAST_MANIFEST.keySet().removeIf(
-                key -> key.server == server && key.dimension.equals(dimension));
-        CASE_POST_USE_TEST_HOOKS.keySet().removeIf(
                 key -> key.server == server && key.dimension.equals(dimension));
         return before - LAST_MANIFEST.size();
     }

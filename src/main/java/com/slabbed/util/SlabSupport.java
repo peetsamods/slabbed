@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LevelReader;
@@ -37,9 +38,10 @@ import net.minecraft.world.level.block.PointedDripstoneBlock;
 import net.minecraft.world.level.block.ScaffoldingBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
-import net.minecraft.world.level.block.SpeleothemBlock;
+import net.minecraft.world.level.block.PointedDripstoneBlock;
 import net.minecraft.world.level.block.SporeBlossomBlock;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.StandingSignBlock;
 import net.minecraft.world.level.block.TorchBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.WallBannerBlock;
@@ -64,19 +66,65 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.ArrayDeque;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Central helper for slab support semantics.
  */
 public final class SlabSupport {
+
+    // ── DO NOT add a bounds-substituting read accessor here ───────────────────────────────────────
+    // Attempted 2026-08-20 and reverted the same day. Routing reads through a getBlockStateOrAir that
+    // answers AIR outside a chunk-render region is a SILENT WRONG HEIGHT, strictly worse than the
+    // crash it appears to fix, because **air is positive evidence in this resolver**:
+    // isCantileverFullBlockCandidate sinks a full block precisely BECAUSE nothing is below it, so an
+    // unreachable read answering air makes a block resting on solid ground sink; the adjacent-side
+    // lanes treat an air neighbour as "keep looking", turning a true -1.0 into -0.5.
+    //
+    // The bound belongs at the render entry point, which this line already has: the model path
+    // catches the bounds escape and declines the WHOLE resolution to flush — what vanilla draws.
+    // Only OffsetBlockStateModel and ChainCeilingGeometry ever receive a region view, and both guard
+    // their entries. Reads here stay verbatim so an escape reaches that funnel instead of being
+    // absorbed into a plausible-looking wrong answer.
     private SlabSupport() {
     }
 
     /**
-     * Returns true if the block is a thin top-layer block (snow layers, carpet,
-     * pale moss carpet) that should never be visually offset by slab logic.
-     * These blocks sit flush on the surface and are not structural.
+     * Weather-deposited surface fill: terrain the world lays down by itself, rather than anything a
+     * player placed. Judged by BEHAVIOUR — carries a layer count, or is powder snow — never by a
+     * block-class list, per LAW 2 and the standing exclude-by-behaviour rule.
+     *
+     * <p><b>Why this one exclusion survives.</b> Weather lays snow across whole biomes. If it lowered
+     * wherever a slab happened to lie beneath, half a continuous snowy surface would render at
+     * {@code -0.5} and half at {@code 0.0} — a step through terrain the player never placed, cannot
+     * see the cause of, and cannot align. Terrain Slabs makes that reachable everywhere by turning
+     * natural surfaces half-height world-wide.
+     *
+     * <p><b>Why it is narrower than the class list it replaced.</b> Carpet is player-placed and never
+     * weather-deposited, so the hazard never applied to it; excluding it only made a carpet float
+     * half a block above the lowered block it lies on. Eligibility now follows behaviour, and carpet
+     * seats on its support like anything else.
+     *
+     * <p>Do not widen this back into a classname family. The name of a block is not a reason.
+     */
+    public static boolean isEnvironmentDepositedSurfaceFill(BlockState state) {
+        return state != null
+                && (state.hasProperty(BlockStateProperties.LAYERS)
+                        || state.getBlock() instanceof PowderSnowBlock);
+    }
+
+    /**
+     * A THICKNESS statement, and only that: a cell one-sixteenth of a block tall cannot transmit a
+     * support's top face upward, so the bounded column walks terminate on it — whatever rests on a
+     * carpet rests on the carpet, not on the slab underneath it.
+     *
+     * <p><b>It is NOT a lowering-eligibility test.</b> It used to be one, in {@link #shouldOffset};
+     * that was a LAW 2 violation — eligibility by block class — and it made carpet float above the
+     * lowered block it was lying on. Eligibility is now
+     * {@link #isEnvironmentDepositedSurfaceFill}, which asks what the block IS rather than what it
+     * is called. Do not re-add this predicate to an eligibility decision.
      */
     public static boolean isThinTopLayer(BlockState state) {
         Block block = state.getBlock();
@@ -107,6 +155,18 @@ public final class SlabSupport {
     /** True if this state is a bottom slab. */
     public static boolean isBottomSlab(BlockState state) {
         return isSupportingSlab(state) && state.getValue(SlabBlock.TYPE) == SlabType.BOTTOM;
+    }
+
+    /**
+     * True when Slabbed's placement-support override must not make the surface
+     * eligible for ON_GROUND mob spawning.
+     *
+     * <p>This intentionally includes compatible custom bottom-like slabs, while
+     * leaving top-like and double-like surfaces to their normal spawn predicates.
+     */
+    public static boolean isSpawnProofBottomLikeSurface(BlockState state) {
+        return isBottomSlab(state)
+                || CompatHooks.customSlabSurfaceKind(state) == CompatSlabSurfaceKind.BOTTOM_LIKE;
     }
 
     /** True if this state is a top slab. */
@@ -228,11 +288,52 @@ public final class SlabSupport {
                 && isCeilingSupportBottomSurface(world, pos.above());
     }
 
+    /**
+     * Shared bridge-routing policy for a vertical chain directly under a slab ceiling.
+     *
+     * <p>A TOP ceiling only owns the extended 24px bridge while the chain's already-frozen dy is
+     * flush. A lowered TOP chain instead keeps its ordinary 16px model and shifted native outline.
+     * DOUBLE ceilings retain their established grid-height bridge route unchanged.
+     */
+    public static boolean usesCeilingBridgeGeometry(
+            BlockState chainState, BlockState ceilingSupportState, double frozenDy
+    ) {
+        if (!isBeta35VerticalChainVisibleOwnerObject(chainState)
+                || ceilingSupportState == null
+                || !isSupportingSlab(ceilingSupportState)) {
+            return false;
+        }
+        return switch (ceilingSupportState.getValue(SlabBlock.TYPE)) {
+            case TOP, DOUBLE -> frozenDy == 0.0d;
+            case BOTTOM -> false;
+        };
+    }
+
+    /**
+     * World-view overload so render and shape routes apply the same frozen-dy policy.
+     *
+     * <p>PERF (render-path fix-round F4): the cheap subject-type test runs FIRST. This is called once
+     * per non-air block per chunk-section compile (via {@code ChainCeilingGeometry.emitIfPresent}) and
+     * from three shape routes; evaluating {@code world.getBlockState(pos.above())} as an argument made
+     * every block in the world pay a blockstate read (plus a {@code pos.above()} allocation, plus — at
+     * a render-region border — a thrown and caught out-of-bounds exception) before the check that
+     * rejects all but vertical chains. Same result, same TOP/DOUBLE/BOTTOM switch: the three-argument
+     * overload's first condition is exactly this test, so hoisting it cannot change any answer.
+     */
+    public static boolean usesCeilingBridgeGeometry(
+            BlockGetter world, BlockPos pos, BlockState chainState, double frozenDy
+    ) {
+        if (world == null || pos == null || !isBeta35VerticalChainVisibleOwnerObject(chainState)) {
+            return false;
+        }
+        return usesCeilingBridgeGeometry(chainState, world.getBlockState(pos.above()), frozenDy);
+    }
+
     public static VoxelShape ceilingBridgedVerticalChainSelectionShape(
-            BlockGetter world, BlockPos pos, BlockState state, VoxelShape fallback
+            BlockGetter world, BlockPos pos, BlockState state, double frozenDy, VoxelShape fallback
     ) {
         VoxelShape base = fallback == null ? Shapes.empty() : fallback;
-        if (!isVerticalChainDirectlyUnderCeilingSupport(world, pos, state)) {
+        if (!usesCeilingBridgeGeometry(world, pos, state, frozenDy)) {
             return base;
         }
         if (base.isEmpty()) {
@@ -273,14 +374,14 @@ public final class SlabSupport {
 
     public static boolean isBeta35UpwardSpeleothemVisibleOwnerObject(BlockState state) {
         return state != null
-                && state.getBlock() instanceof SpeleothemBlock
+                && state.getBlock() instanceof PointedDripstoneBlock
                 && state.hasProperty(BlockStateProperties.VERTICAL_DIRECTION)
                 && state.getValue(BlockStateProperties.VERTICAL_DIRECTION) == Direction.UP;
     }
 
     private static boolean isDownwardSpeleothem(BlockState state) {
         return state != null
-                && state.getBlock() instanceof SpeleothemBlock
+                && state.getBlock() instanceof PointedDripstoneBlock
                 && state.hasProperty(BlockStateProperties.VERTICAL_DIRECTION)
                 && state.getValue(BlockStateProperties.VERTICAL_DIRECTION) == Direction.DOWN;
     }
@@ -487,8 +588,9 @@ public final class SlabSupport {
                 && state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF);
     }
 
-    private static boolean isBeta35StandingOakSignContactObject(BlockState state) {
-        return state != null && state.is(Blocks.OAK_SIGN);
+    /** Every wood's standing sign, not just oak: floor contact is a shape concern, not a material one. */
+    public static boolean isBeta35StandingSignContactObject(BlockState state) {
+        return state != null && state.getBlock() instanceof StandingSignBlock;
     }
 
     private static double beta35FenceWallVariantContactDy(BlockGetter world, BlockPos pos, BlockState state) {
@@ -684,8 +786,8 @@ public final class SlabSupport {
         return Double.NaN;
     }
 
-    private static double beta35StandingOakSignContactDy(BlockGetter world, BlockPos pos, BlockState state) {
-        if (world == null || pos == null || !isBeta35StandingOakSignContactObject(state)) {
+    private static double beta35StandingSignContactDy(BlockGetter world, BlockPos pos, BlockState state) {
+        if (world == null || pos == null || !isBeta35StandingSignContactObject(state)) {
             return Double.NaN;
         }
         BlockPos supportPos = pos.below();
@@ -884,11 +986,12 @@ public final class SlabSupport {
             return false;
         }
 
-        // never offset thin top-layer blocks (snow layers, carpet) or powder snow — natural surface
-        // terrain fill, not structural objects. Powder snow is a FULL CUBE so it is NOT an
-        // isThinTopLayer (which keys on SnowBlock), hence the explicit guard (else it steps -0.5 onto
-        // a slab while neighbouring powder snow on full ground stays flush — a snowy-terrain DODO).
-        if (isThinTopLayer(state) || state.getBlock() instanceof PowderSnowBlock) {
+        // Never offset weather-deposited surface fill: the world lays it across whole biomes, so
+        // lowering it wherever a slab happens to lie beneath tears a visible step through terrain the
+        // player never placed. Asked BY BEHAVIOUR (layer count, or powder snow) rather than by block
+        // class — see isEnvironmentDepositedSurfaceFill for why this is the only exclusion left and
+        // why carpet is deliberately no longer in it.
+        if (isEnvironmentDepositedSurfaceFill(state)) {
             return false;
         }
 
@@ -898,7 +1001,7 @@ public final class SlabSupport {
 
         // Ceiling-attached blocks under a top slab are OWNED by the ceiling walks in
         // getYOffsetInner (post-D2 ruling: flush 0.0, or the lowered merge compensation) — never by
-        // the -0.5 below-lane. NOTE (D2 high-sweeper finding 2, awaiting the maintainer's ruling — audit Q4):
+        // the -0.5 below-lane. NOTE (D2 high-sweeper finding 2, awaiting maintainer ruling — audit Q4):
         // this exclusion also denies the below-lane to a SANDWICHED object (bottom slab below, top
         // slab above), which pops it to 0.0 when the top slab appears. Behavior is donor-parity;
         // kept as-is pending the ruling. Use isCeilingAttached here (safe, no shape calcs)
@@ -1001,6 +1104,24 @@ public final class SlabSupport {
     }
 
     /**
+     * A slab by BEHAVIOUR, whoever registered it: a {@link SlabBlock} carrying the vanilla TYPE
+     * property whose mod tags it into {@code minecraft:slabs}. A mod that adds its slabs to the tag
+     * is telling the game they are slabs; one that does not is opting out without needing a name
+     * here (LAW.md clause 2 — no namespace, no class list). This is the discriminator that lets a
+     * PLAYER-PLACED compat slab be an ordinary slab while worldgen-laid compat terrain — which never
+     * runs a placement transaction and therefore never carries a stored fact — keeps the compat
+     * exclusions. The state's own {@code generated}-style properties are deliberately NOT consulted:
+     * Terrain Slabs' worldgen emits its flag unset and its random ticks reset it, so the placement
+     * transaction is the only witness worldgen cannot forge.
+     */
+    public static boolean isTaggedSlab(BlockState state) {
+        return state != null
+                && state.getBlock() instanceof SlabBlock
+                && state.hasProperty(SlabBlock.TYPE)
+                && state.is(BlockTags.SLABS);
+    }
+
+    /**
      * Returns the Y offset for the block at {@code pos}.
      * <ul>
      *   <li>{@code -0.5} for blocks sitting above a bottom slab (or chain).</li>
@@ -1018,20 +1139,27 @@ public final class SlabSupport {
         if (state == null || state.isAir()) {
             return 0.0;
         }
-        if (CompatHooks.shouldSkipOffset(state)) {
-            return 0.0;
-        }
 
-        // FROZEN-DY (LAW.md restoration, Step 0, flag-gated -Dslabbed.frozenDy): return the height this
+        // FROZEN-DY (LAW.md restoration, flag-gated -Dslabbed.frozenDy): return the finite height this
         // block was placed at, stored verbatim — the value the player aimed at, never re-derived from
-        // the current neighbours. Default off; when off this is skipped and behaviour is unchanged. At
-        // placement the value is absent (captured just after), so the capture path still reads the live
-        // lanes once to determine the aim.
+        // the current neighbours. A missing/non-finite fact resolves flat and stays flat; the placement
+        // offset is computed explicitly through getUnstoredYOffset instead of this public read path.
+        //
+        // The store is consulted BEFORE the compat exclusion, deliberately: a stored fact exists only
+        // for a block that ran a placement transaction, and a slab a player placed is an ordinary slab
+        // whoever registered it (LAW.md clause 2). Worldgen-laid compat terrain never runs a placement
+        // transaction, so it carries no fact, falls through, and keeps the exclusion — which is the
+        // world-hole pin. Do not move the skip back above the store read: that ordering is what made
+        // every placed Terrain Slabs block render flush regardless of its recorded seat.
         if (SlabAnchorAttachment.FROZEN_DY_ENABLED) {
             double frozen = SlabAnchorAttachment.storedPlacementDy(world, pos);
-            if (!Double.isNaN(frozen)) {
+            if (Double.isFinite(frozen)) {
                 return frozen;
             }
+            return 0.0d;
+        }
+        if (CompatHooks.shouldSkipOffset(state)) {
+            return 0.0;
         }
 
         // Recursion guard: isSolidBlock → getCollisionShape → getOutlineShape (mixin) → getYOffset
@@ -1047,12 +1175,22 @@ public final class SlabSupport {
     }
 
     /**
-     * The pre-store reading at {@code pos}: exactly what {@link #getYOffset} returns, but WITHOUT the
-     * frozen-store short-circuit — it never consults the stored placement value, always going straight
-     * to {@link #getYOffsetInner}. Read-only and side-effect-free; it shares the same null/air/skip
-     * guards and the same {@link #IN_GET_Y_OFFSET} guard as {@link #getYOffset}. Diagnostics use it to
-     * compare a cell's stored value against this un-stored value, to report which cells would read
-     * differently if the store were not consulted. It does not alter {@link #getYOffset} or any lane.
+     * The explicit placement-time offset reading at {@code pos}: it bypasses both the frozen store
+     * and the public missing-data stable-flat policy, always going straight to {@link #getYOffsetInner}.
+     * Read-only and side-effect-free; it shares the same null/air/skip guards and the same
+     * {@link #IN_GET_Y_OFFSET} guard as {@link #getYOffset}. Diagnostics use it to compare a cell's
+     * stored value against this unstored placement value. It does not alter {@link #getYOffset} or any
+     * lane.
+     *
+     * <p>Consumed by {@link com.slabbed.anchor.SlabAnchorAttachment#freezeLoweredOnPlace} to decide
+     * the anchor/frozen-flat MARKER at {@code setPlacedBy} time, before the placement transaction has
+     * published the aim to the store — this is the ONLY reading available to that writer at that
+     * moment. The tagged-slab carve-out here must mirror {@link #getYOffset}'s: a placed compat slab
+     * without it read flush here regardless of its real (aimed) depth, so EVERY placed compat slab was
+     * marked FROZEN_FLAT unconditionally — not wrong for the slab's OWN rendered height (the store-first
+     * public read wins there), but wrong for every consumer that treats FROZEN_FLAT as "this support is
+     * genuinely flush" when deciding a DEPENDENT object's height (side-lane slab inheritance, a floor
+     * torch placed on top). Two writers of one placement transaction must agree on one predicate.
      */
     public static double getUnstoredYOffset(BlockGetter world, BlockPos pos, BlockState state) {
         if (world == null || pos == null) {
@@ -1061,11 +1199,11 @@ public final class SlabSupport {
         if (state == null || state.isAir()) {
             return 0.0;
         }
-        if (CompatHooks.shouldSkipOffset(state)) {
+        if (CompatHooks.shouldSkipOffset(state) && !isTaggedSlab(state)) {
             return 0.0;
         }
-        // Deliberately SKIP the frozen-store short-circuit that getYOffset does here: this is the
-        // un-stored value, straight from getYOffsetInner.
+        // Deliberately skip getYOffset's frozen-store/stable-flat policy: this is the explicit
+        // placement-time offset value, straight from getYOffsetInner.
         if (IN_GET_Y_OFFSET.get()) {
             return 0.0;
         }
@@ -1091,11 +1229,44 @@ public final class SlabSupport {
     public static final boolean COLLISION_FOLLOW =
             !"false".equalsIgnoreCase(System.getProperty("slabbed.collisionFollow", "true"));
 
+    /**
+     * POT FLOOR SUPPORT (opt-in): require a floor under a flower pot, with
+     * {@code -Dslabbed.potFloorSupport=true}. Default OFF — vanilla has no survival requirement for
+     * {@code minecraft:flower_pot}, so by default this mod imposes none either.
+     *
+     * <p>WHY THE DEFAULT IS OFF (maintainer ruling, 2026-08-28). The requirement shipped ON from
+     * 2026-05-11, grouped with the floor-torch and candle family. Torches and candles genuinely do
+     * carry a vanilla survival requirement; a flower pot does not, so the pot was admitted to that
+     * family by resemblance rather than by behaviour. The consequence was destructive: breaking the
+     * block under a placed pot deleted it, which is what LAW 1's "it should stay there no matter
+     * what" forbids, and it removed a vanilla building technique.
+     *
+     * <p>SURVIVAL IS NOT THE WYSIWYG AXIS. WYSIWYG governs where a placement LANDS; this governs
+     * whether it PERSISTS. A pot seated flush on a lowered slab keeps the height LAW 1 froze for it,
+     * so when its support is broken it stays at that exact height rather than moving — floating is
+     * the outcome that honours both laws, not a departure from them.
+     */
+    public static final boolean POT_FLOOR_SUPPORT =
+            "true".equalsIgnoreCase(System.getProperty("slabbed.potFloorSupport", "false"));
+
     private static final ThreadLocal<Boolean> VANILLA_COLLISION_SHAPE_QUERY =
             ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     public static boolean isVanillaCollisionShapeQuery() {
         return Boolean.TRUE.equals(VANILLA_COLLISION_SHAPE_QUERY.get());
+    }
+
+    /**
+     * The UN-LOWERED collision shape, for callers that apply the offset themselves.
+     *
+     * <p>Since 2026-08-28 a lowered block's {@code getCollisionShape} returns its shape already moved
+     * to the visual position, so any caller that then adds {@code dy} of its own would offset twice.
+     * The placement occupancy gate does exactly that — it reads a shape and moves it by the
+     * occupant's or candidate's dy — so it must read through here. Anything asking "where is this
+     * block solid?" should use the ordinary call instead.
+     */
+    public static VoxelShape unloweredCollisionShape(BlockState state, CollisionGetter getter, BlockPos pos) {
+        return vanillaCollisionShape(state, getter, pos);
     }
 
     private static VoxelShape vanillaCollisionShape(BlockState state, CollisionGetter getter, BlockPos pos) {
@@ -1453,7 +1624,7 @@ public final class SlabSupport {
         // merely -0.5 lowered block (or a flush block) has no compound side — a slab placed against it
         // must merge at the neighbour's actual magnitude via the normal cantilever lane (RC2-A), NOT be
         // forced to -1.0. Without this gate, aiming at the side of a -0.5 block set the compound marker
-        // and the slab overshot to -1.0 (the maintainer: "upper-half placement lands wrong").
+        // and the slab overshot to -1.0 (maintainer ruling: "upper-half placement lands wrong").
         if (sourceDy > -1.0d + 1.0e-6d) {
             return false;
         }
@@ -2193,6 +2364,23 @@ public final class SlabSupport {
         if (isTsExcludedFromVerticalSupport(state)) {
             return Double.NaN;
         }
+        // WYSIWYG at any depth (maintainer ruling, 2026-09-01): a placed slab's stored exact
+        // height IS the depth it presents as a cantilever source. Store first, markers as the
+        // factless fallback — without this, a slab stored at -1.0 fed the marker floor (-0.5)
+        // into the derivation lane while the store lane landed the neighbour at -1.0: the two
+        // writers of one transaction disagreed at any depth past -0.5. A stored FLUSH fact is
+        // equally binding: that slab was PLACED flush and is not a lowered source, whatever
+        // stale marker it may carry. This read sits BELOW the Terrain-Slabs choke point above —
+        // a TS-owned slab never presents a lowered source regardless of any fact — and is a
+        // non-recursive chunk-attachment lookup like the marker reads beside it.
+        SlabAnchorAttachment.PlacementDyFact storedFact = SlabAnchorAttachment.rawPlacementDyFact(world, pos);
+        if (storedFact.present()) {
+            double stored = storedFact.valueOrNaN();
+            // Non-finite store bytes are normalized to "not a source", matching getYOffset's own
+            // finiteness policy — without this a corrupted -Infinity fact would flow verbatim into
+            // a NEIGHBOUR's derived height (the corruption contract row only covers the subject).
+            return Double.isFinite(stored) && stored < -1.0e-6d ? stored : Double.NaN;
+        }
         // -1.0 compound side-slab cases (same markers the slab branch reads to mint -1.0).
         if (SlabAnchorAttachment.isCompoundVisibleSideDoubleSlab(world, pos, state)
                 || SlabAnchorAttachment.isCompoundVisibleSideLowerSlab(world, pos, state)
@@ -2382,16 +2570,40 @@ public final class SlabSupport {
     }
 
     /**
+     * The connector family the stepped-connection rule governs: fences, walls, and the shared
+     * iron-bars/glass-pane block. Extracted so the family test, the stepped predicate below, and the
+     * placement-time settle pass ({@code com.slabbed.placement.ConnectorPlacementSettle}) all name the
+     * SAME set — the shared-predicate rule: one definition, never a copy per call site.
+     */
+    public static boolean isSteppedConnectionFamily(BlockState state) {
+        if (state == null) {
+            return false;
+        }
+        Block block = state.getBlock();
+        return block instanceof FenceBlock || block instanceof WallBlock || block instanceof IronBarsBlock;
+    }
+
+    /**
      * True when {@code state} (a fence/wall/pane) and a same-family horizontal neighbour sit at
      * DIFFERENT visual heights (one lowered onto a slab, the other at grid height) — a slab-height
      * step. The connection mixins ({@code WallSlabConnectionMixin}, {@code FencePaneSlabConnectionMixin})
      * suppress the connector arm across such a step so the pair render as clean single posts; a flat run
      * at one height still connects. Port of 1.21.1/1.21.11 (PaneBlock→IronBarsBlock in Mojang names).
+     *
+     * <p><b>Read timing (2026-08-04):</b> this predicate reads the FROZEN height verbatim through
+     * {@link #connectingBlockVisualDy}, so during a player placement the cell being placed still has
+     * no published fact and reads the stable-flat 0.0. That is deliberate — the read must keep
+     * agreeing with what the model draws for a fact-less cell. The timing is corrected on the WRITE
+     * side instead: once C3 publishes the placement fact,
+     * {@code com.slabbed.placement.ConnectorPlacementSettle} re-runs vanilla's own shape derivation
+     * over the placed cell and its horizontal neighbours, so both ends of every affected pair decide
+     * from the published height. Never patch this read to consult an unstored height: a fact-less
+     * cell (legacy world, worldgen, {@code /setblock}) draws at 0.0, and a connector that believed
+     * otherwise would cut arms between posts the player can see are level.
      */
     public static boolean isSteppedConnectingNeighbor(BlockGetter world, BlockPos pos, BlockState state,
                                                       BlockPos neighborPos, BlockState neighborState) {
-        Block neighbor = neighborState.getBlock();
-        if (!(neighbor instanceof FenceBlock || neighbor instanceof WallBlock || neighbor instanceof IronBarsBlock)) {
+        if (!isSteppedConnectionFamily(neighborState)) {
             return false;
         }
         double selfDy = connectingBlockVisualDy(world, pos, state);
@@ -2422,7 +2634,7 @@ public final class SlabSupport {
      * (lantern / dripstone / chain / lever / TOP-trapdoor / ...) under a FLUSH top slab is deprecated —
      * everything hangs FLUSH now. In live testing the reach-up smooshed those objects UP into the slab;
      * flush looked better. Returning false disables the +0.5 at ALL three ceiling walks from ONE place,
-     * so the ruling is trivially reversible if it regresses (the maintainer: "subject to further review").
+     * so the ruling is trivially reversible if it regresses (maintainer ruling: "subject to further review").
      * The {@code slabDy + 0.5} flush-COMPENSATION for a LOWERED top slab (the walk-B tracking and the
      * ceilingHungDecorationDy support read) is a DIFFERENT path — it nets &lt;= 0.0 (flush against the
      * lowered underside), not a reach-up — and deliberately stays: it is the 26.2-native live-confirmed
@@ -2588,7 +2800,7 @@ public final class SlabSupport {
                 return -0.5;
             }
             // FREEZE-ON-PLACE: a slab locked FLAT at placement stays at 0 — a lowered carrier placed
-            // beside/under it later can no longer make it inherit a lowered position (the maintainer's law).
+            // beside/under it later can no longer make it inherit a lowered position (LAW 1 (the placement law)).
             if (SlabAnchorAttachment.isFrozenFlat(world, pos)) {
                 return 0.0;
             }
@@ -2650,7 +2862,7 @@ public final class SlabSupport {
         }
 
         // FREEZE-ON-PLACE: a structural full block locked FLAT at placement stays at 0 — a slab or
-        // lowered carrier added under/beside it later can no longer pull it down (the maintainer's law: a
+        // lowered carrier added under/beside it later can no longer pull it down (LAW 1 (the placement law): a
         // placed block must not autonomously move). Read before any geometric lowering below.
         // Decorative followers are never frozen-flat, so they keep tracking their supports.
         if (!(state.getBlock() instanceof SlabBlock)
@@ -2739,9 +2951,9 @@ public final class SlabSupport {
             if (Double.isFinite(anchoredRegularDoorContactDy)) {
                 return anchoredRegularDoorContactDy;
             }
-            double anchoredStandingOakSignContactDy = beta35StandingOakSignContactDy(world, pos, state);
-            if (Double.isFinite(anchoredStandingOakSignContactDy)) {
-                return anchoredStandingOakSignContactDy;
+            double anchoredStandingSignContactDy = beta35StandingSignContactDy(world, pos, state);
+            if (Double.isFinite(anchoredStandingSignContactDy)) {
+                return anchoredStandingSignContactDy;
             }
             double anchoredSpecialFullblockContactDy = beta35SpecialFullblockContactDy(world, pos, state);
             if (Double.isFinite(anchoredSpecialFullblockContactDy)) {
@@ -2867,9 +3079,9 @@ public final class SlabSupport {
             return regularDoorContactDy;
         }
 
-        double standingOakSignContactDy = beta35StandingOakSignContactDy(world, pos, state);
-        if (Double.isFinite(standingOakSignContactDy)) {
-            return standingOakSignContactDy;
+        double standingSignContactDy = beta35StandingSignContactDy(world, pos, state);
+        if (Double.isFinite(standingSignContactDy)) {
+            return standingSignContactDy;
         }
 
         double specialFullblockContactDy = beta35SpecialFullblockContactDy(world, pos, state);
@@ -2922,7 +3134,7 @@ public final class SlabSupport {
 
         // direct: ceiling-attached blocks directly under a top slab. Track the slab's OWN dy so a
         // LOWERED top slab gives the block a flush merge (slabDy=-0.5 → 0.0, slabDy=-1.0 → -0.5), NOT
-        // +0.5 which would float it UP into the lowered slab (the maintainer: "trapdoor placed under a lowered
+        // +0.5 which would float it UP into the lowered slab (maintainer ruling: "trapdoor placed under a lowered
         // slab merges into it; breaking the slab drops it to flush 0.0" — 26.2-native, live-confirmed,
         // survives the D2 ruling). The FLUSH top slab's +0.5 reach-up is gated by the ruling predicate
         // (dead since 2026-07-03): a flush top slab no longer moves the block — it stays 0.0.
@@ -2952,8 +3164,16 @@ public final class SlabSupport {
             return 0.0d;
         }
 
-        // cascading: ceiling-attached block below other ceiling-attached blocks
-        // leading up to a top slab (e.g. 2nd dripstone, 2nd vine segment)
+        // cascading: ceiling-attached block below other ceiling-attached blocks leading up to a
+        // cap. The main subject left here is a vertical Y-chain — HANGING blocks, hanging
+        // roots/spore blossoms/signs, and speleothems all dispatch to ceilingHungDecorationDy at
+        // the top of this method, and that walk's cursor loop owns its own lowered-cap tail read.
+        // This loop must carry the SAME tail: a chain under an ordinary lowered full block (not a
+        // slab, so the ceiling-bridge column system above never claims it) must follow that cap
+        // exactly, or the cap's lowered box descends into the chain's grid-height top segment
+        // while a lantern on the same chain correctly follows via ceilingHungDecorationDy
+        // (maintainer ruling, 2026-09-01: a chain under an ordinary lowered cap follows it
+        // exactly). The tail below mirrors ceilingHungDecorationDy's own terminal leg.
         if (isCeilingAttached(state)) {
             BlockPos cursor = pos.above();
             for (int i = 0; i < MAX_CHAIN_DEPTH; i++) {
@@ -2965,6 +3185,19 @@ public final class SlabSupport {
                 if (isCeilingAttached(cur)) {
                     cursor = cursor.above();
                     continue;
+                }
+                // TS-COMPAT GUARD (CROSS-PORT LAW / failure mode 4): a Terrain-Slabs-owned cap is a
+                // SELF-RENDERING surface — its recursion-visible dy must never feed this tail. This
+                // leg bypasses the shared predicate, so it needs the guard directly (same as the
+                // direct top-slab leg above). No-op without Terrain Slabs loaded.
+                if (!cur.isAir() && !CompatHooks.shouldSkipOffset(cur)) {
+                    // Recursion-safe: runs under the IN_GET_Y_OFFSET guard (mirrors ceilingHungDecorationDy).
+                    double capDy = getYOffsetInner(world, cursor, cur);
+                    if (capDy < -1.0e-6d) {
+                        // A lowered TOP-slab cap needs the +0.5 merge compensation, same as
+                        // ceilingHungDecorationDy's tail, or the follower sinks 0.5 below its cap.
+                        return isTopSlab(cur) ? capDy + 0.5d : capDy;
+                    }
                 }
                 break;
             }

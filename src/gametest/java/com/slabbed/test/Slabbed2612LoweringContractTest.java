@@ -2,11 +2,19 @@ package com.slabbed.test;
 
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.util.SlabSupport;
+import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CrossCollisionBlock;
@@ -16,6 +24,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.block.state.properties.WallSide;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -64,6 +73,7 @@ public final class Slabbed2612LoweringContractTest {
         helper.setBlock(base.above(2), Blocks.STONE.defaultBlockState());   // L1
         helper.setBlock(base.above(3), bottomSlab());                       // L2
         helper.setBlock(base.above(4), Blocks.STONE.defaultBlockState());   // L3
+        FrozenDySceneFixture.authorScene(helper);
 
         assertDy(helper, level, base.above(1), 0.0, "L0 bottom slab on solid ground");
         assertDy(helper, level, base.above(2), -0.5, "L1 stone on bottom slab");
@@ -81,8 +91,33 @@ public final class Slabbed2612LoweringContractTest {
      */
     private static void authorBlock(GameTestHelper helper, ServerLevel level, BlockPos rel, BlockState state) {
         BlockPos abs = helper.absolutePos(rel);
-        level.setBlock(abs, state, Block.UPDATE_ALL);
-        state.getBlock().setPlacedBy(level, abs, level.getBlockState(abs), null, ItemStack.EMPTY);
+        // setPlacedBy's freeze classifier reads getYOffset at a cell that has no placement fact yet, so
+        // it must run with the frozen store off; the scene's facts are published on the way out.
+        FrozenDySceneFixture.authored(helper, () -> {
+            level.setBlock(abs, state, Block.UPDATE_ALL);
+            state.getBlock().setPlacedBy(level, abs, level.getBlockState(abs), null, ItemStack.EMPTY);
+        });
+    }
+
+    /** Real BlockItem useOn placement, matching the production capture route used by the law tests. */
+    private static void placeBlockItem(
+            GameTestHelper helper,
+            ItemStack stack,
+            BlockPos clicked,
+            Direction face
+    ) {
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        Vec3 hit = Vec3.atCenterOf(clicked)
+                .add(face.getStepX() * 0.5d, face.getStepY() * 0.5d, face.getStepZ() * 0.5d);
+        InteractionResult result = stack.useOn(new UseOnContext(
+                player,
+                InteractionHand.MAIN_HAND,
+                new BlockHitResult(hit, face, clicked, false)));
+        if (result == null || !result.consumesAction()) {
+            throw helper.assertionException(clicked,
+                    "SETUP: production BlockItem useOn placement failed; result=" + result);
+        }
     }
 
     /**
@@ -120,6 +155,7 @@ public final class Slabbed2612LoweringContractTest {
 
         helper.setBlock(blockRel.below(), bottomSlab());
         helper.setBlock(blockRel, Blocks.STONE.defaultBlockState());
+        FrozenDySceneFixture.authorScene(helper);
 
         assertDy(helper, level, blockRel, -0.5,
                 "unfrozen (terrain) stone on a bottom slab lowers to -0.5 (control)");
@@ -147,6 +183,7 @@ public final class Slabbed2612LoweringContractTest {
         // hanger -0.5 (a visible gap under the flush ceiling).
         helper.setBlock(rootsRel.below(), Blocks.STONE.defaultBlockState());
         helper.setBlock(rootsRel.below(2), bottomSlab());
+        FrozenDySceneFixture.authorScene(helper);
 
         assertDy(helper, level, rootsRel.above(), 0.0, "ceiling slab should be flush");
         assertDy(helper, level, rootsRel, 0.0,
@@ -168,15 +205,18 @@ public final class Slabbed2612LoweringContractTest {
         ServerLevel level = helper.getLevel();
         // Lowered, anchored stone support with AIR below (so the hanger can occupy that cell).
         BlockPos support = new BlockPos(2, 3, 2);
-        helper.setBlock(support.below(), bottomSlab());                    // temp carrier
-        helper.setBlock(support, Blocks.STONE.defaultBlockState());        // stone -> -0.5
-        BlockPos supportAbs = helper.absolutePos(support);
-        SlabAnchorAttachment.addAnchor(level, supportAbs, level.getBlockState(supportAbs));
-        helper.setBlock(support.below(), Blocks.AIR.defaultBlockState());  // remove carrier; anchor holds -0.5
+        FrozenDySceneFixture.authored(helper, () -> {
+            helper.setBlock(support.below(), bottomSlab());                    // temp carrier
+            helper.setBlock(support, Blocks.STONE.defaultBlockState());        // stone -> -0.5
+            BlockPos supportAbs = helper.absolutePos(support);
+            SlabAnchorAttachment.addAnchor(level, supportAbs, level.getBlockState(supportAbs));
+            helper.setBlock(support.below(), Blocks.AIR.defaultBlockState());  // remove carrier; anchor holds -0.5
+        });
         assertDy(helper, level, support, -0.5, "SETUP: anchored stone support stays lowered -0.5 with air below");
 
         BlockPos rootsRel = support.below();
         helper.setBlock(rootsRel, Blocks.HANGING_ROOTS.defaultBlockState());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, rootsRel, -0.5,
                 "hanging roots under a LOWERED support MUST follow it down (-0.5), staying attached to its "
                 + "lowered underside (no droop/gap) — same rule as the HANGING lantern");
@@ -195,6 +235,7 @@ public final class Slabbed2612LoweringContractTest {
         BlockPos snowRel = new BlockPos(2, 3, 2);
         helper.setBlock(snowRel.below(), bottomSlab());
         helper.setBlock(snowRel, Blocks.POWDER_SNOW.defaultBlockState());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, snowRel, 0.0,
                 "powder snow (natural terrain full cube) MUST stay flush (0.0) on a slab, not step -0.5");
         helper.succeed();
@@ -298,20 +339,23 @@ public final class Slabbed2612LoweringContractTest {
 
         // A genuinely lowered full-block carrier: stone on a bottom slab (dy=-0.5).
         BlockPos carrier = new BlockPos(2, 2, 2);
-        helper.setBlock(carrier, bottomSlab());
-        helper.setBlock(carrier.above(), Blocks.STONE.defaultBlockState());
-        BlockPos sourcePos = helper.absolutePos(carrier.above());
-        BlockState sourceState = level.getBlockState(sourcePos);
-
         // A NEW full block beside it (east), standing on its OWN flush ground (stone below).
         BlockPos besideRel = carrier.above().east();
-        helper.setBlock(besideRel.below(), Blocks.STONE.defaultBlockState());
-        helper.setBlock(besideRel, Blocks.STONE.defaultBlockState());
-        BlockPos besideAbs = helper.absolutePos(besideRel);
-        BlockState besideState = level.getBlockState(besideAbs);
+        FrozenDySceneFixture.authored(helper, () -> {
+            helper.setBlock(carrier, bottomSlab());
+            helper.setBlock(carrier.above(), Blocks.STONE.defaultBlockState());
+            BlockPos sourcePos = helper.absolutePos(carrier.above());
+            BlockState sourceState = level.getBlockState(sourcePos);
 
-        // Drive the exact side-placement path BlockItemPlacementIntentMixin uses on a horizontal click.
-        SlabAnchorAttachment.addSideAdjacentLoweredFullAnchor(level, besideAbs, besideState, sourcePos, sourceState);
+            helper.setBlock(besideRel.below(), Blocks.STONE.defaultBlockState());
+            helper.setBlock(besideRel, Blocks.STONE.defaultBlockState());
+            BlockPos besideAbs = helper.absolutePos(besideRel);
+            BlockState besideState = level.getBlockState(besideAbs);
+
+            // Drive the exact side-placement path BlockItemPlacementIntentMixin uses on a horizontal click.
+            SlabAnchorAttachment.addSideAdjacentLoweredFullAnchor(
+                    level, besideAbs, besideState, sourcePos, sourceState);
+        });
 
         assertDy(helper, level, besideRel, 0.0,
                 "full block placed beside a lowered carrier on its own flush ground MUST stay flush (0.0); "
@@ -333,12 +377,14 @@ public final class Slabbed2612LoweringContractTest {
         BlockPos slab = new BlockPos(2, 2, 2);
         helper.setBlock(slab, bottomSlab());
         helper.setBlock(slab.above(), Blocks.STONE.defaultBlockState());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, slab.above(), -0.5, "tower stone on a bottom slab is lowered (source)");
 
         // Cantilever stone beside the lowered stone, with AIR directly below it (nothing placed at
         // slab.above().east().below()). It hangs out over empty space, connected to the tower.
         BlockPos cantileverRel = slab.above().east();
         helper.setBlock(cantileverRel, Blocks.STONE.defaultBlockState());
+        FrozenDySceneFixture.authorScene(helper);
 
         assertDy(helper, level, cantileverRel, -0.5,
                 "full block cantilevered over air, connected to a lowered tower, MUST merge to -0.5");
@@ -362,6 +408,7 @@ public final class Slabbed2612LoweringContractTest {
         BlockPos besideRel = slab.above().east();
         helper.setBlock(besideRel.below(), Blocks.STONE.defaultBlockState());
         helper.setBlock(besideRel, Blocks.STONE.defaultBlockState());
+        FrozenDySceneFixture.authorScene(helper);
 
         assertDy(helper, level, besideRel, 0.0,
                 "full block on its OWN solid ground beside a lowered tower MUST stay flush (no sink)");
@@ -381,17 +428,19 @@ public final class Slabbed2612LoweringContractTest {
         BlockPos base = new BlockPos(2, 1, 2);
 
         // Genuine compound stack: ground, slab(0), stone(-0.5), slab(-0.5), log(-1.0).
-        helper.setBlock(base, Blocks.STONE.defaultBlockState());
-        helper.setBlock(base.above(1), bottomSlab());                       // L0 slab dy 0
-        helper.setBlock(base.above(2), Blocks.STONE.defaultBlockState());   // L1 stone dy -0.5
-        helper.setBlock(base.above(3), bottomSlab());                       // L2 slab dy -0.5
         BlockPos logRel = base.above(4);
-        helper.setBlock(logRel, Blocks.SPRUCE_LOG.defaultBlockState());     // L3 log
         BlockPos logAbs = helper.absolutePos(logRel);
+        FrozenDySceneFixture.authored(helper, () -> {
+            helper.setBlock(base, Blocks.STONE.defaultBlockState());
+            helper.setBlock(base.above(1), bottomSlab());                       // L0 slab dy 0
+            helper.setBlock(base.above(2), Blocks.STONE.defaultBlockState());   // L1 stone dy -0.5
+            helper.setBlock(base.above(3), bottomSlab());                       // L2 slab dy -0.5
+            helper.setBlock(logRel, Blocks.SPRUCE_LOG.defaultBlockState());     // L3 log
 
-        // Record the compound anchor the real placement path would record (log on a lowered slab).
-        SlabAnchorAttachment.addAnchor(level, logAbs, level.getBlockState(logAbs));
-        SlabAnchorAttachment.addCompoundFullBlockAnchor(level, logAbs, level.getBlockState(logAbs));
+            // Record the compound anchor the real placement path would record (log on a lowered slab).
+            SlabAnchorAttachment.addAnchor(level, logAbs, level.getBlockState(logAbs));
+            SlabAnchorAttachment.addCompoundFullBlockAnchor(level, logAbs, level.getBlockState(logAbs));
+        });
         assertDy(helper, level, logRel, -1.0, "SETUP: compound log starts lowered -1.0 on the lowered slab");
 
         // Now FLUSH the slab directly below the log: remove its lowering source (L1) so L2 -> 0.0.
@@ -428,16 +477,19 @@ public final class Slabbed2612LoweringContractTest {
         // Build a lowered, ANCHORED stone support with AIR below it (so the lantern can hang there):
         // place stone on a temp slab (-> -0.5), anchor it, then remove the slab (freeze keeps -0.5).
         BlockPos support = new BlockPos(2, 3, 2);
-        helper.setBlock(support.below(), bottomSlab());                          // temp carrier
-        helper.setBlock(support, Blocks.STONE.defaultBlockState());             // stone -> -0.5
-        BlockPos supportAbs = helper.absolutePos(support);
-        SlabAnchorAttachment.addAnchor(level, supportAbs, level.getBlockState(supportAbs));
-        helper.setBlock(support.below(), Blocks.AIR.defaultBlockState());        // remove carrier; anchor holds -0.5
+        FrozenDySceneFixture.authored(helper, () -> {
+            helper.setBlock(support.below(), bottomSlab());                          // temp carrier
+            helper.setBlock(support, Blocks.STONE.defaultBlockState());             // stone -> -0.5
+            BlockPos supportAbs = helper.absolutePos(support);
+            SlabAnchorAttachment.addAnchor(level, supportAbs, level.getBlockState(supportAbs));
+            helper.setBlock(support.below(), Blocks.AIR.defaultBlockState());        // remove carrier; anchor holds -0.5
+        });
         assertDy(helper, level, support, -0.5, "SETUP: anchored stone support stays lowered -0.5 with air below");
 
         // Hanging lantern directly under the lowered support.
         BlockPos lanternRel = support.below();
         helper.setBlock(lanternRel, hangingLantern());
+        FrozenDySceneFixture.authorScene(helper);
 
         assertDy(helper, level, lanternRel, -0.5,
                 "HANGING lantern under a lowered support MUST follow it down (-0.5), not stay at 0.0 and "
@@ -456,6 +508,7 @@ public final class Slabbed2612LoweringContractTest {
         helper.setBlock(support, Blocks.STONE.defaultBlockState());   // flush support
         BlockPos lanternRel = support.below();
         helper.setBlock(lanternRel, hangingLantern());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, lanternRel, 0.0,
                 "HANGING lantern under a flush support stays flush (0.0), no -0.5 gap");
         helper.succeed();
@@ -496,15 +549,17 @@ public final class Slabbed2612LoweringContractTest {
     public void compoundAnchorBlockStaysMinusOneOnGenuinelyLoweredSlab(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos base = new BlockPos(2, 1, 2);
-        helper.setBlock(base, Blocks.STONE.defaultBlockState());
-        helper.setBlock(base.above(1), bottomSlab());                       // L0 slab 0
-        helper.setBlock(base.above(2), Blocks.STONE.defaultBlockState());   // L1 stone -0.5
-        helper.setBlock(base.above(3), bottomSlab());                       // L2 slab -0.5 (stays lowered)
         BlockPos logRel = base.above(4);
-        helper.setBlock(logRel, Blocks.SPRUCE_LOG.defaultBlockState());
         BlockPos logAbs = helper.absolutePos(logRel);
-        SlabAnchorAttachment.addAnchor(level, logAbs, level.getBlockState(logAbs));
-        SlabAnchorAttachment.addCompoundFullBlockAnchor(level, logAbs, level.getBlockState(logAbs));
+        FrozenDySceneFixture.authored(helper, () -> {
+            helper.setBlock(base, Blocks.STONE.defaultBlockState());
+            helper.setBlock(base.above(1), bottomSlab());                       // L0 slab 0
+            helper.setBlock(base.above(2), Blocks.STONE.defaultBlockState());   // L1 stone -0.5
+            helper.setBlock(base.above(3), bottomSlab());                       // L2 slab -0.5 (stays lowered)
+            helper.setBlock(logRel, Blocks.SPRUCE_LOG.defaultBlockState());
+            SlabAnchorAttachment.addAnchor(level, logAbs, level.getBlockState(logAbs));
+            SlabAnchorAttachment.addCompoundFullBlockAnchor(level, logAbs, level.getBlockState(logAbs));
+        });
         assertDy(helper, level, logRel, -1.0,
                 "compound log on a genuinely lowered slab (-0.5) MUST stay -1.0 (real compound preserved)");
         helper.succeed();
@@ -519,15 +574,17 @@ public final class Slabbed2612LoweringContractTest {
     public void compoundAnchorBlockKeepsMinusOneWhenSlabBelowRemoved(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos base = new BlockPos(2, 1, 2);
-        helper.setBlock(base, Blocks.STONE.defaultBlockState());
-        helper.setBlock(base.above(1), bottomSlab());                       // L0 slab 0
-        helper.setBlock(base.above(2), Blocks.STONE.defaultBlockState());   // L1 stone -0.5
-        helper.setBlock(base.above(3), bottomSlab());                       // L2 slab -0.5
         BlockPos logRel = base.above(4);
-        helper.setBlock(logRel, Blocks.SPRUCE_LOG.defaultBlockState());
         BlockPos logAbs = helper.absolutePos(logRel);
-        SlabAnchorAttachment.addAnchor(level, logAbs, level.getBlockState(logAbs));
-        SlabAnchorAttachment.addCompoundFullBlockAnchor(level, logAbs, level.getBlockState(logAbs));
+        FrozenDySceneFixture.authored(helper, () -> {
+            helper.setBlock(base, Blocks.STONE.defaultBlockState());
+            helper.setBlock(base.above(1), bottomSlab());                       // L0 slab 0
+            helper.setBlock(base.above(2), Blocks.STONE.defaultBlockState());   // L1 stone -0.5
+            helper.setBlock(base.above(3), bottomSlab());                       // L2 slab -0.5
+            helper.setBlock(logRel, Blocks.SPRUCE_LOG.defaultBlockState());
+            SlabAnchorAttachment.addAnchor(level, logAbs, level.getBlockState(logAbs));
+            SlabAnchorAttachment.addCompoundFullBlockAnchor(level, logAbs, level.getBlockState(logAbs));
+        });
         assertDy(helper, level, logRel, -1.0, "SETUP: compound log -1.0");
 
         // Remove the slab DIRECTLY below the log entirely (air below the log).
@@ -552,6 +609,7 @@ public final class Slabbed2612LoweringContractTest {
         helper.setBlock(carrier, bottomSlab());
         helper.setBlock(carrier.above(), Blocks.STONE.defaultBlockState());
         BlockPos loweredStone = carrier.above();
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, loweredStone, -0.5, "SETUP: lowered carrier stone");
 
         // Author a slab BESIDE the lowered stone, cantilevered over AIR (nothing below it).
@@ -582,12 +640,14 @@ public final class Slabbed2612LoweringContractTest {
         helper.setBlock(base.above(2), Blocks.STONE.defaultBlockState());
         helper.setBlock(base.above(3), bottomSlab());
         BlockPos loweredSlab = base.above(3);
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, loweredSlab, -0.5, "SETUP: column top slab is lowered");
 
         BlockPos arm = loweredSlab.east();                 // cantilevered beside it, air below
 
         // Control: a TERRAIN slab here geometrically lowers -0.5 (the snap config is real).
         helper.setBlock(arm, bottomSlab());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, arm, -0.5,
                 "CONTROL: terrain slab beside a lowered slab lowers geometrically to -0.5");
 
@@ -604,28 +664,299 @@ public final class Slabbed2612LoweringContractTest {
         return Blocks.IRON_CHAIN.defaultBlockState().setValue(BlockStateProperties.AXIS, net.minecraft.core.Direction.Axis.Y);
     }
 
+    private static void assertShapeMatchesShiftedNative(
+            GameTestHelper helper,
+            BlockPos rel,
+            String label,
+            VoxelShape nativeShape,
+            VoxelShape actualShape,
+            double dy
+    ) {
+        if (nativeShape.isEmpty()) {
+            if (!actualShape.isEmpty()) {
+                throw helper.assertionException(rel,
+                        label + " must remain empty like the native chain shape, got " + actualShape.bounds());
+            }
+            return;
+        }
+        if (actualShape.isEmpty()) {
+            throw helper.assertionException(rel, label + " must retain the shifted native chain shape");
+        }
+        AABB expected = nativeShape.bounds().move(0.0d, dy, 0.0d);
+        AABB actual = actualShape.bounds();
+        if (Math.abs(actual.minX - expected.minX) > EPS
+                || Math.abs(actual.minY - expected.minY) > EPS
+                || Math.abs(actual.minZ - expected.minZ) > EPS
+                || Math.abs(actual.maxX - expected.maxX) > EPS
+                || Math.abs(actual.maxY - expected.maxY) > EPS
+                || Math.abs(actual.maxZ - expected.maxZ) > EPS) {
+            throw helper.assertionException(rel,
+                    label + " must be only the native chain bounds shifted by dy=" + dy
+                            + "; expected " + expected + " got " + actual);
+        }
+    }
+
+    private static BlockPos buildDeepLoweredTopChainScene(GameTestHelper helper, ServerLevel level) {
+        BlockPos topSupport = helper.absolutePos(new BlockPos(3, 4, 2));
+        BlockState topState = Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP);
+        // Synthetic support only: TOP slabs are not ANCHOR_TYPE candidates. The frozen-height
+        // authority is the exact PLACEMENT_DY_TYPE entry, which getYOffset reads before geometry.
+        level.setBlock(topSupport, topState, Block.UPDATE_ALL);
+        forceSyntheticSupportStoredDy(level, topSupport, -2.0d);
+
+        BlockPos chain = topSupport.below();
+        boolean frozenBefore = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            // Real production placement: useOn runs setPlacedBy and then the C3 placement-dy
+            // publication. A direct setPlacedBy call alone does not reach that current writer.
+            placeBlockItem(helper, new ItemStack(Blocks.IRON_CHAIN.asItem()), topSupport, Direction.DOWN);
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = frozenBefore;
+        }
+        if (!level.getBlockState(chain).is(Blocks.IRON_CHAIN)) {
+            throw helper.assertionException(helper.relativePos(chain),
+                    "SETUP: production useOn must place an iron chain below the TOP support");
+        }
+        return chain;
+    }
+
     /**
-     * Chain-vs-lantern distinction probe: a Y-axis CHAIN under a LOWERED support must NOT follow it
-     * down the way a hanging lantern does — chains are "chainables" that keep their own connect
-     * behavior (1.21.11 explicitly excludes ChainBlock from the hanger-follow). This documents the
-     * CURRENT 26.1.2 chain dy so we can reason about the gap, and proves the lantern fix did not
-     * sweep chains into the follow-down (which would smoosh/move them).
+     * Proven synthetic-support pattern from LandingRuleLawTest: write an exact placement dy into the
+     * same attachment map used by production capture, then read it only with frozen-dy enabled.
+     * This helper must never author the chain under test.
+     */
+    private static void forceSyntheticSupportStoredDy(ServerLevel level, BlockPos pos, double dy) {
+        LevelChunk chunk = level.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
+        Long2DoubleOpenHashMap existing = chunk.getAttached(SlabAnchorAttachment.PLACEMENT_DY_TYPE);
+        Long2DoubleOpenHashMap map = existing == null
+                ? new Long2DoubleOpenHashMap()
+                : new Long2DoubleOpenHashMap(existing);
+        map.defaultReturnValue(Double.NaN);
+        map.put(pos.asLong(), dy);
+        chunk.setAttached(SlabAnchorAttachment.PLACEMENT_DY_TYPE, map);
+    }
+
+    /**
+     * Real-useOn regression fixture for the flush TOP chain bridge: a TOP support whose frozen
+     * placement dy is exactly zero must publish that same exact value for its newly placed chain.
      */
     @GameTest(structure = "fabric-gametest-api-v1:empty")
-    public void chainUnderLoweredSupportDoesNotFollowDownLikeLantern(GameTestHelper helper) {
+    public void flushTopChainUseOnStoresExactFrozenZeroDy(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos support = helper.absolutePos(new BlockPos(2, 4, 2));
+        BlockPos chain = support.below();
+        long zeroBits = Double.doubleToRawLongBits(0.0d);
+
+        level.setBlock(support,
+                Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP),
+                Block.UPDATE_ALL);
+        forceSyntheticSupportStoredDy(level, support, 0.0d);
+        if (!level.getBlockState(chain).isAir()) {
+            throw helper.assertionException(helper.relativePos(chain),
+                    "SETUP: flush TOP chain cell must be air before production useOn");
+        }
+        if (!Double.isNaN(SlabAnchorAttachment.storedPlacementDy(level, chain))) {
+            throw helper.assertionException(helper.relativePos(chain),
+                    "SETUP: flush TOP chain cell must have no stored placement dy before production useOn");
+        }
+
+        boolean frozenBefore = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            long storedSupportBits = Double.doubleToRawLongBits(
+                    SlabAnchorAttachment.storedPlacementDy(level, support));
+            if (storedSupportBits != zeroBits) {
+                throw helper.assertionException(helper.relativePos(support),
+                        "SETUP: flush TOP support must store raw dy bits 0000000000000000, got "
+                                + String.format("%016x", storedSupportBits));
+            }
+            long readSupportBits = Double.doubleToRawLongBits(
+                    SlabSupport.getYOffset(level, support, level.getBlockState(support)));
+            if (readSupportBits != zeroBits) {
+                throw helper.assertionException(helper.relativePos(support),
+                        "SETUP: flush TOP support must read raw dy bits 0000000000000000, got "
+                                + String.format("%016x", readSupportBits));
+            }
+
+            ItemStack stack = new ItemStack(Blocks.IRON_CHAIN.asItem());
+            Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+            player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+            Vec3 undersideHit = Vec3.atCenterOf(support); // TOP slab visible underside: block-local y=0.5.
+            long publicationProbe = SlabAnchorAttachment.beginC3PublicationProbeForTests(chain);
+            try {
+                InteractionResult result = stack.useOn(new UseOnContext(
+                        player,
+                        InteractionHand.MAIN_HAND,
+                        new BlockHitResult(undersideHit, Direction.DOWN, support, false)));
+                if (result == null || !result.consumesAction()) {
+                    throw helper.assertionException(helper.relativePos(support),
+                            "SETUP: production BlockItem useOn placement failed; result=" + result);
+                }
+                int publicationCount = SlabAnchorAttachment.c3PublicationCountForTests(publicationProbe);
+                if (publicationCount != 1) {
+                    throw helper.assertionException(helper.relativePos(chain),
+                            "SETUP: flush TOP chain useOn must produce exactly one authoritative C3 publication; count="
+                                    + publicationCount);
+                }
+                if (!level.getBlockState(chain).is(Blocks.IRON_CHAIN)) {
+                    throw helper.assertionException(helper.relativePos(chain),
+                            "SETUP: production BlockItem useOn must place an iron chain below the flush TOP support");
+                }
+                long storedChainBits = Double.doubleToRawLongBits(
+                        SlabAnchorAttachment.storedPlacementDy(level, chain));
+                if (storedChainBits != zeroBits) {
+                    throw helper.assertionException(helper.relativePos(chain),
+                            "flush TOP chain C3 publication must store raw dy bits 0000000000000000, got "
+                                    + String.format("%016x", storedChainBits));
+                }
+            } finally {
+                SlabAnchorAttachment.stopC3PublicationProbeForTests(publicationProbe);
+            }
+
+            long storedChainBits = Double.doubleToRawLongBits(SlabAnchorAttachment.storedPlacementDy(level, chain));
+            long liveChainBits = Double.doubleToRawLongBits(
+                    SlabSupport.getYOffset(level, chain, level.getBlockState(chain)));
+            if (storedChainBits != zeroBits || liveChainBits != zeroBits) {
+                throw helper.assertionException(helper.relativePos(chain),
+                        "flush TOP chain useOn must retain stored/live raw dy bits 0000000000000000, got stored="
+                                + String.format("%016x", storedChainBits) + " live="
+                                + String.format("%016x", liveChainBits));
+            }
+
+            BlockPos lateralNeighbor = chain.east();
+            helper.setBlock(helper.relativePos(lateralNeighbor), Blocks.STONE.defaultBlockState());
+            assertFlushChainBits(helper, level, chain, zeroBits, "after lateral neighbor add");
+            helper.setBlock(helper.relativePos(lateralNeighbor), Blocks.AIR.defaultBlockState());
+            assertFlushChainBits(helper, level, chain, zeroBits, "after lateral neighbor removal");
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = frozenBefore;
+        }
+        helper.succeed();
+    }
+
+    private static void assertFlushChainBits(
+            GameTestHelper helper, ServerLevel level, BlockPos chain, long expectedBits, String phase) {
+        if (!level.getBlockState(chain).is(Blocks.IRON_CHAIN)) {
+            throw helper.assertionException(helper.relativePos(chain),
+                    "flush TOP chain must remain an iron chain " + phase);
+        }
+        long storedBits = Double.doubleToRawLongBits(SlabAnchorAttachment.storedPlacementDy(level, chain));
+        long liveBits = Double.doubleToRawLongBits(SlabSupport.getYOffset(level, chain, level.getBlockState(chain)));
+        if (storedBits != expectedBits || liveBits != expectedBits) {
+            throw helper.assertionException(helper.relativePos(chain),
+                    "flush TOP chain must preserve raw dy bits 0000000000000000 " + phase + "; stored="
+                            + String.format("%016x", storedBits) + " live=" + String.format("%016x", liveBits));
+        }
+    }
+
+    /**
+     * A chain authored against a synthetic exact frozen TOP-support dy must take the ordinary shifted
+     * native route. This proves both shape consumers have no detached 24px bridge component and that
+     * the visible lowered chain body remains directly ray-hittable.
+     */
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void loweredTopChainUsesOnlyShiftedNativeOutlineAndInteractionShape(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos chainAbs = buildDeepLoweredTopChainScene(helper, level);
+        BlockPos chainRel = helper.relativePos(chainAbs);
+        BlockPos topSupport = chainAbs.above();
+        BlockState chainState = level.getBlockState(chainAbs);
+
+        if (Double.doubleToRawLongBits(SlabAnchorAttachment.storedPlacementDy(level, topSupport))
+                != Double.doubleToRawLongBits(-2.0d)) {
+            throw helper.assertionException(chainRel.above(),
+                    "SETUP: synthetic TOP support must have exact stored dy=-2.0");
+        }
+        // A chain is not an ordinary full-block ANCHOR_TYPE candidate. Its frozen-height authority
+        // is the C3 placement-dy publication, so requiring the legacy marker would be a false premise.
+        if (Double.doubleToRawLongBits(SlabAnchorAttachment.storedPlacementDy(level, chainAbs))
+                != Double.doubleToRawLongBits(-1.5d)) {
+            throw helper.assertionException(chainRel,
+                    "SETUP: production-authored chain must have exact stored dy=-1.5");
+        }
+
+        boolean frozenBefore = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            double supportDy = SlabSupport.getYOffset(level, topSupport, level.getBlockState(topSupport));
+            if (Math.abs(supportDy + 2.0d) > EPS) {
+                throw helper.assertionException(chainRel.above(),
+                        "SETUP: deeply lowered TOP support must read dy=-2.0, got " + supportDy);
+            }
+            double chainDy = SlabSupport.getYOffset(level, chainAbs, chainState);
+            if (Math.abs(chainDy + 1.5d) > EPS) {
+                throw helper.assertionException(chainRel,
+                        "SETUP: chain under the dy=-2.0 TOP support must read frozen/render dy=-1.5, got "
+                                + chainDy);
+            }
+
+            BlockState nativeChain = yChain();
+            VoxelShape nativeOutline = nativeChain.getShape(
+                    EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
+            VoxelShape nativeInteraction = nativeChain.getInteractionShape(
+                    EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            VoxelShape outline = chainState.getShape(level, chainAbs, CollisionContext.empty());
+            VoxelShape interaction = chainState.getInteractionShape(level, chainAbs);
+
+            assertShapeMatchesShiftedNative(
+                    helper, chainRel, "lowered TOP chain outline", nativeOutline, outline, chainDy);
+            assertShapeMatchesShiftedNative(
+                    helper, chainRel, "lowered TOP chain interaction shape", nativeInteraction, interaction, chainDy);
+
+            AABB visibleBounds = outline.bounds();
+            double visibleMidY = chainAbs.getY() + (visibleBounds.minY + visibleBounds.maxY) * 0.5d;
+            Vec3 visibleFrom = new Vec3(chainAbs.getX() + 0.5d, visibleMidY, chainAbs.getZ() - 0.5d);
+            Vec3 visibleTo = new Vec3(chainAbs.getX() + 0.5d, visibleMidY, chainAbs.getZ() + 1.5d);
+            BlockHitResult visibleHit = outline.clip(visibleFrom, visibleTo, chainAbs);
+            if (visibleHit == null || !visibleHit.getBlockPos().equals(chainAbs)) {
+                throw helper.assertionException(chainRel,
+                        "the real lowered chain body must remain directly hittable through its shifted outline");
+            }
+
+            double bridgeOnlyY = chainAbs.getY() + 0.75d;
+            Vec3 bridgeFrom = new Vec3(chainAbs.getX() + 0.5d, bridgeOnlyY, chainAbs.getZ() - 0.5d);
+            Vec3 bridgeTo = new Vec3(chainAbs.getX() + 0.5d, bridgeOnlyY, chainAbs.getZ() + 1.5d);
+            if (outline.clip(bridgeFrom, bridgeTo, chainAbs) != null
+                    || (!interaction.isEmpty() && interaction.clip(bridgeFrom, bridgeTo, chainAbs) != null)) {
+                throw helper.assertionException(chainRel,
+                        "lowered TOP chain shapes must not retain a detached bridge above the visible native body");
+            }
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = frozenBefore;
+        }
+        helper.succeed();
+    }
+
+    /**
+     * Reversed under a live ruling (maintainer, 2026-09-01): a chain under an ORDINARY (non-slab)
+     * lowered cap follows that cap exactly, the same as the lantern hanging from it. The old
+     * chain-vs-lantern asymmetry this row used to document (chain 0.0 while the lantern followed
+     * to -0.5) was the reported bug: the cap's lowered box visually descended into the chain's
+     * un-lowered top segment.
+     *
+     * <p>Untouched by the ruling: a TOP/DOUBLE-slab cap's chain still hangs flush at grid height —
+     * that is the separate ceiling-bridge system with its own client model (see
+     * {@link #chainUnderTopSlabHangsFlush}).
+     */
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void chainUnderLoweredSupportFollowsDownLikeLantern(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos support = new BlockPos(2, 3, 2);
-        helper.setBlock(support.below(), bottomSlab());
-        helper.setBlock(support, Blocks.STONE.defaultBlockState());
-        BlockPos supportAbs = helper.absolutePos(support);
-        SlabAnchorAttachment.addAnchor(level, supportAbs, level.getBlockState(supportAbs));
-        helper.setBlock(support.below(), Blocks.AIR.defaultBlockState());
+        FrozenDySceneFixture.authored(helper, () -> {
+            helper.setBlock(support.below(), bottomSlab());
+            helper.setBlock(support, Blocks.STONE.defaultBlockState());
+            BlockPos supportAbs = helper.absolutePos(support);
+            SlabAnchorAttachment.addAnchor(level, supportAbs, level.getBlockState(supportAbs));
+            helper.setBlock(support.below(), Blocks.AIR.defaultBlockState());
+        });
         assertDy(helper, level, support, -0.5, "SETUP: lowered anchored support");
 
         helper.setBlock(support.below(), yChain());
-        assertDy(helper, level, support.below(), 0.0,
-                "Y-axis chain under a lowered support does NOT follow it down (chains keep connect-up; "
-                + "unlike a hanging lantern which follows to -0.5)");
+        FrozenDySceneFixture.authorScene(helper);
+        assertDy(helper, level, support.below(), -0.5,
+                "maintainer ruling, 2026-09-01: a Y-axis chain under an ordinary lowered cap follows it "
+                + "exactly, same as a hanging lantern");
         helper.succeed();
     }
 
@@ -641,15 +972,15 @@ public final class Slabbed2612LoweringContractTest {
         BlockPos chain = new BlockPos(2, 3, 2);
         helper.setBlock(chain.above(), Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
         helper.setBlock(chain, yChain());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, chain, 0.0,
                 "Y-axis chain directly under a TOP slab hangs FLUSH (D2 2026-07-03 flush-ceiling ruling)");
         helper.succeed();
     }
 
     /**
-     * P26-8 targeting guard: the ceiling-bridged top chain model renders at the grid cell while the
-     * normal +0.5 ceiling-attach outline shifts upward. The selection proxy must still cover the
-     * visible lower end of the extended chain model.
+     * P26-8 targeting guard: the ceiling-bridged top chain model extends above the native 16px chain.
+     * The selection proxy must cover that bridge-only upper segment, not merely the native body.
      */
     @GameTest(structure = "fabric-gametest-api-v1:empty")
     public void ceilingBridgedChainSelectionExtendsToVisibleBridge(GameTestHelper helper) {
@@ -657,19 +988,21 @@ public final class Slabbed2612LoweringContractTest {
         BlockPos chain = new BlockPos(2, 3, 2);
         helper.setBlock(chain.above(), Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
         helper.setBlock(chain, yChain());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, chain, 0.0,
                 "P26-8 setup: direct Y-chain under a TOP slab hangs flush (D2 flush-ceiling ruling)");
 
         BlockPos abs = helper.absolutePos(chain);
         BlockState actual = level.getBlockState(abs);
         VoxelShape outline = actual.getShape(level, abs, CollisionContext.empty());
-        Vec3 from = new Vec3(abs.getX() + 0.5d, abs.getY() + 0.25d, abs.getZ() - 0.5d);
-        Vec3 to = new Vec3(abs.getX() + 0.5d, abs.getY() + 0.25d, abs.getZ() + 1.5d);
+        Vec3 from = new Vec3(abs.getX() + 0.5d, abs.getY() + 1.25d, abs.getZ() - 0.5d);
+        Vec3 to = new Vec3(abs.getX() + 0.5d, abs.getY() + 1.25d, abs.getZ() + 1.5d);
 
         BlockHitResult outlineHit = outline.clip(from, to, abs);
         if (outlineHit == null || !outlineHit.getBlockPos().equals(abs)) {
             throw helper.assertionException(chain,
-                    "P26-8: ceiling-bridged iron_chain is visible at local y=0.25 but the outline/raycast proxy misses");
+                    "P26-8: the flush TOP bridge must extend the outline above the native chain "
+                            + "through local y=1.25");
         }
         helper.succeed();
     }
@@ -688,6 +1021,7 @@ public final class Slabbed2612LoweringContractTest {
         helper.setBlock(upperChain.above(), Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
         helper.setBlock(upperChain, yChain());
         helper.setBlock(lowerChain, yChain());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, upperChain, 0.0,
                 "P26-6 setup: direct Y-chain under a TOP slab hangs flush (D2 flush-ceiling ruling)");
         assertDy(helper, level, lowerChain, 0.0,
@@ -708,6 +1042,7 @@ public final class Slabbed2612LoweringContractTest {
         helper.setBlock(chain.above(), Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
         helper.setBlock(chain, yChain());
         helper.setBlock(lantern, hangingLantern());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, chain, 0.0,
                 "P26-7 setup: direct Y-chain under a TOP slab hangs flush (D2 flush-ceiling ruling)");
         assertDy(helper, level, lantern, 0.0,
@@ -732,6 +1067,7 @@ public final class Slabbed2612LoweringContractTest {
         BlockPos b = new BlockPos(3, 2, 2);
         helper.setBlock(a, Blocks.OAK_FENCE.defaultBlockState());
         helper.setBlock(b, Blocks.OAK_FENCE.defaultBlockState());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, a, -0.5, "SETUP fence A on bottom slab is lowered");
         assertDy(helper, level, b, 0.0, "SETUP fence B on stone is flush");
 
@@ -755,6 +1091,7 @@ public final class Slabbed2612LoweringContractTest {
         BlockPos b = new BlockPos(3, 2, 2);
         helper.setBlock(a, Blocks.OAK_FENCE.defaultBlockState());
         helper.setBlock(b, Blocks.OAK_FENCE.defaultBlockState());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, a, 0.0, "SETUP flat fence A");
         assertDy(helper, level, b, 0.0, "SETUP flat fence B");
 
@@ -778,6 +1115,7 @@ public final class Slabbed2612LoweringContractTest {
         BlockPos b = new BlockPos(3, 2, 2);
         helper.setBlock(a, Blocks.IRON_BARS.defaultBlockState());
         helper.setBlock(b, Blocks.IRON_BARS.defaultBlockState());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, a, -0.5, "SETUP iron-bars A on bottom slab is lowered");
         assertDy(helper, level, b, 0.0, "SETUP iron-bars B on stone is flush");
 
@@ -801,6 +1139,7 @@ public final class Slabbed2612LoweringContractTest {
         BlockPos b = new BlockPos(3, 2, 2);
         helper.setBlock(a, Blocks.COBBLESTONE_WALL.defaultBlockState());
         helper.setBlock(b, Blocks.COBBLESTONE_WALL.defaultBlockState());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, a, -0.5, "SETUP wall A on bottom slab is lowered");
         assertDy(helper, level, b, 0.0, "SETUP wall B on stone is flush");
 
@@ -839,6 +1178,7 @@ public final class Slabbed2612LoweringContractTest {
     public void rc2aBottomSlabCantileverBesideLoweredFullBlockLowers(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos lowered = loweredTower(helper, new BlockPos(2, 2, 2));
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, lowered, -0.5, "SETUP lowered full block");
         BlockPos arm = lowered.east();                       // below(arm) is air (cantilever)
         authorBlock(helper, level, arm, bottomSlab());
@@ -920,6 +1260,7 @@ public final class Slabbed2612LoweringContractTest {
         helper.setBlock(base.above(1), bottomSlab());
         helper.setBlock(base.above(2), Blocks.STONE.defaultBlockState());
         helper.setBlock(base.above(3), bottomSlab());                     // lowered slab -0.5
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, base.above(3), -0.5, "SETUP lowered slab lane");
         BlockPos arm = base.above(3).east();                              // air below
         authorBlock(helper, level, arm, Blocks.OAK_FENCE.defaultBlockState());
@@ -972,7 +1313,7 @@ public final class Slabbed2612LoweringContractTest {
     /**
      * RC2-C NEVER-POP rail (must stay green): a slab authored on its OWN solid ground beside a lowered
      * slab LANE still freezes FLAT (0.0) — slabLoweringIsSideInheritedOnly returns true for the
-     * solid-below case, so freeze records FROZEN_FLAT (the maintainer's law for a block on its own flush ground).
+     * solid-below case, so freeze records FROZEN_FLAT (LAW 1 (the placement law) for a block on its own flush ground).
      */
     @GameTest(structure = "fabric-gametest-api-v1:empty")
     public void rc2cSlabOnSolidGroundBesideLoweredLaneFreezesFlat(GameTestHelper helper) {
@@ -982,6 +1323,7 @@ public final class Slabbed2612LoweringContractTest {
         helper.setBlock(base.above(1), bottomSlab());
         helper.setBlock(base.above(2), Blocks.STONE.defaultBlockState());
         helper.setBlock(base.above(3), bottomSlab());
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, base.above(3), -0.5, "SETUP lowered lane slab");
         BlockPos arm = base.above(3).east();
         helper.setBlock(arm.below(), Blocks.STONE.defaultBlockState());   // OWN solid ground
@@ -1011,6 +1353,7 @@ public final class Slabbed2612LoweringContractTest {
         helper.setBlock(base.above(2), Blocks.STONE.defaultBlockState());   // L1 = -0.5
         helper.setBlock(base.above(3), bottomSlab());                       // L2 = -0.5
         helper.setBlock(base.above(4), Blocks.STONE.defaultBlockState());   // L3 = -1.0
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, base.above(1), 0.0, "L0");
         assertDy(helper, level, base.above(2), -0.5, "L1");
         assertDy(helper, level, base.above(3), -0.5, "L2");
@@ -1067,6 +1410,7 @@ public final class Slabbed2612LoweringContractTest {
     public void gap1SlabCantileverBesideCompoundMinusOneStackLowersFull(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos top = compoundLoweredTower(helper, new BlockPos(2, 1, 2));
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, top, -1.0, "SETUP: compound stack top must be -1.0");
         BlockPos arm = top.east();                                            // below(arm) is air (cantilever)
         authorBlock(helper, level, arm, bottomSlab());
@@ -1081,6 +1425,7 @@ public final class Slabbed2612LoweringContractTest {
     public void gap1FenceCantileverBesideCompoundMinusOneStackLowersFull(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos top = compoundLoweredTower(helper, new BlockPos(2, 1, 2));
+        FrozenDySceneFixture.authorScene(helper);
         assertDy(helper, level, top, -1.0, "SETUP: compound stack top must be -1.0");
         BlockPos arm = top.east();
         authorBlock(helper, level, arm, Blocks.OAK_FENCE.defaultBlockState());

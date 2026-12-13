@@ -2,6 +2,8 @@ package com.slabbed.client;
 
 import com.slabbed.client.model.ChainCeilingGeometry;
 import com.slabbed.client.model.OffsetBlockStateModel;
+import com.slabbed.client.model.MixedSlabModel;
+import com.slabbed.mixed.MixedSlabs;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.fabricmc.fabric.api.client.model.loading.v1.SimpleUnbakedExtraModel;
@@ -21,6 +23,9 @@ public final class SlabbedModelLoadingPlugin {
                     SimpleUnbakedExtraModel.blockStateModel(ChainCeilingGeometry.modelIdFor(variant))));
         }
         ModelLoadingPlugin.register(plugin -> plugin.modifyBlockModelAfterBake().register(ModelModifier.WRAP_PHASE, (model, context) -> {
+            if (context.state().getBlock() == MixedSlabs.BLOCK) {
+                return new OffsetBlockStateModel(new MixedSlabModel(model));
+            }
             if (model instanceof FabricBlockStateModel) {
                 return new OffsetBlockStateModel((BlockStateModel) model);
             }

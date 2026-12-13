@@ -1,11 +1,17 @@
 package com.slabbed.util;
 
+import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.compat.CompatHooks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
@@ -47,27 +53,70 @@ public final class SlabEnsembleCoherence {
     private SlabEnsembleCoherence() {
     }
 
-    /** Failure-mode-4 guard: TS-owned blocks are outside Slabbed's offset authority. Uses BOTH hooks —
+    /** Failure-mode-4 IDENTITY test: is this state in the compat mod's namespace? Uses BOTH hooks —
      *  {@code shouldSkipOffset} (the authoritative live gate) and {@code shouldSkipSlabSupport} (which
-     *  carries the documented test seam; {@code shouldSkipOffset} has none — HANDOFF test-seam note). */
+     *  carries the documented test seam; {@code shouldSkipOffset} has none — HANDOFF test-seam note).
+     *  Identity alone no longer decides authority — see {@link #isOutsideOffsetAuthority}. */
     private static boolean isTsOwned(BlockState state) {
         return CompatHooks.shouldSkipOffset(state) || CompatHooks.shouldSkipSlabSupport(state);
     }
 
     /**
+     * Failure-mode-4 guard, FACT-AWARE (TS parity slice): a compat state is outside Slabbed's offset
+     * authority only while it carries no stored placement fact. A player-placed compat slab mints a
+     * fact and is inside the authority — its pairs must be classified, or the sentinel and recorder
+     * under-report on exactly the states the parity slice created (an instrument that under-reports
+     * is worse than no instrument if you do not know which way it is wrong). A factless compat state
+     * is worldgen's shape and stays excluded: the compat mod owns its terrain's visuals, and Slabbed's
+     * dy story does not describe them.
+     *
+     * <p>Order is load-bearing for the mesh path: the IDENTITY test runs first, so vanilla pairs —
+     * the overwhelming majority — never touch the store; only compat-namespaced states pay one
+     * attachment lookup, and the caller already performed the same read to produce the dy it passes.
+     */
+    private static boolean isOutsideOffsetAuthority(BlockGetter world, BlockPos pos, BlockState state) {
+        return isTsOwned(state)
+                && !Double.isFinite(SlabAnchorAttachment.storedPlacementDy(world, pos));
+    }
+
+    /**
      * Classify the vertical pair (block at {@code lowerPos}, block at {@code lowerPos.above()}).
-     * Air on either side, TS-owned blocks (failure-mode-4 guard), and vanilla non-contact pairs are
-     * COHERENT by definition. dys are passed in (the caller knows which dy authority applies — live
-     * logical dy at sample time).
+     * Air on either side, FACTLESS compat blocks (the fact-aware failure-mode-4 guard — a placed
+     * compat slab with a stored fact IS classified), and vanilla non-contact pairs are COHERENT by
+     * definition. dys are passed in (the caller knows which dy authority applies — live logical dy
+     * at sample time). This is the overload the sentinel, the recorder, and the mesh gap-fill band
+     * use; fact-awareness lives HERE because it needs {@code world}+{@code pos}.
      */
     public static Verdict classifyVerticalPair(BlockGetter world, BlockPos lowerPos,
                                                double dyLower, double dyUpper) {
         BlockPos upperPos = lowerPos.above();
         BlockState lower = world.getBlockState(lowerPos);
         BlockState upper = world.getBlockState(upperPos);
+        if (lower.isAir() || upper.isAir()
+                || isOutsideOffsetAuthority(world, lowerPos, lower)
+                || isOutsideOffsetAuthority(world, upperPos, upper)) {
+            return Verdict.COHERENT;
+        }
+        return classifyContact(lower, dyLower, upper, dyUpper);
+    }
+
+    /**
+     * Classify two vertically adjacent states using their already-resolved offsets. NO world/pos, so
+     * this overload cannot be fact-aware and keeps the BLANKET compat guard: every compat state is
+     * COHERENT here, placed or not. Callers that can supply world+pos must use the overload above —
+     * this one under-classifies placed compat slabs by construction.
+     */
+    public static Verdict classifyVerticalPair(BlockState lower, double dyLower,
+                                               BlockState upper, double dyUpper) {
         if (lower.isAir() || upper.isAir() || isTsOwned(lower) || isTsOwned(upper)) {
             return Verdict.COHERENT;
         }
+        return classifyContact(lower, dyLower, upper, dyUpper);
+    }
+
+    /** The shared contact arithmetic; guards live in the public overloads. */
+    private static Verdict classifyContact(BlockState lower, double dyLower,
+                                           BlockState upper, double dyUpper) {
         VoxelShape lowerShape = vanillaShape(lower);
         VoxelShape upperShape = vanillaShape(upper);
         if (lowerShape.isEmpty() || upperShape.isEmpty()) {
@@ -104,12 +153,120 @@ public final class SlabEnsembleCoherence {
     }
 
     /**
+     * Whether relative frozen translation introduces or increases strict collision-body overlap
+     * beyond the same states' canonical adjacent-cell baseline. Face, edge, and corner contact remain legal.
+     */
+    public static boolean relativeTranslationIncreasesBodyOverlap(
+            BlockState firstState,
+            BlockPos firstPos,
+            double firstDy,
+            BlockState secondState,
+            BlockPos secondPos,
+            double secondDy
+    ) {
+        if (firstState == null || firstPos == null || secondState == null || secondPos == null
+                || firstState.isAir() || secondState.isAir()
+                || isTransitionEnvelopeExcluded(firstState)
+                || isTransitionEnvelopeExcluded(secondState)
+                || !Double.isFinite(firstDy) || !Double.isFinite(secondDy)) {
+            return false;
+        }
+
+        VoxelShape firstBody = vanillaCollisionShape(firstState);
+        VoxelShape secondBody = vanillaCollisionShape(secondState);
+        if (firstBody.isEmpty() || secondBody.isEmpty()) {
+            return false;
+        }
+
+        return relativeTranslationIncreasesOverlap(
+                firstBody, firstPos, firstDy, secondBody, secondPos, secondDy);
+    }
+
+    public static boolean relativeTranslationIncreasesPlacementBodyOverlap(
+            BlockState firstState, BlockPos firstPos, double firstDy,
+            BlockState secondState, BlockPos secondPos, double secondDy) {
+        if (!relativeTranslationIncreasesBodyOverlap(
+                firstState, firstPos, firstDy, secondState, secondPos, secondDy)) {
+            return false;
+        }
+        VoxelShape firstBody = vanillaCollisionShape(firstState);
+        VoxelShape secondBody = vanillaCollisionShape(secondState);
+        VoxelShape firstPlacementBody = placementBodyShape(firstState, firstBody);
+        VoxelShape secondPlacementBody = placementBodyShape(secondState, secondBody);
+        if (firstPlacementBody == firstBody && secondPlacementBody == secondBody) {
+            return true;
+        }
+        return relativeTranslationIncreasesOverlap(
+                firstPlacementBody, firstPos, firstDy, secondPlacementBody, secondPos, secondDy);
+    }
+
+    private static boolean relativeTranslationIncreasesOverlap(
+            VoxelShape firstBody, BlockPos firstPos, double firstDy,
+            VoxelShape secondBody, BlockPos secondPos, double secondDy) {
+
+        for (AABB firstBox : firstBody.toAabbs()) {
+            for (AABB secondBox : secondBody.toAabbs()) {
+                double xDepth = Math.min(
+                        firstBox.maxX + firstPos.getX(),
+                        secondBox.maxX + secondPos.getX())
+                        - Math.max(
+                        firstBox.minX + firstPos.getX(),
+                        secondBox.minX + secondPos.getX());
+                double zDepth = Math.min(
+                        firstBox.maxZ + firstPos.getZ(),
+                        secondBox.maxZ + secondPos.getZ())
+                        - Math.max(
+                        firstBox.minZ + firstPos.getZ(),
+                        secondBox.minZ + secondPos.getZ());
+                if (xDepth <= EPS || zDepth <= EPS) {
+                    continue;
+                }
+
+                double vanillaYDepth = Math.min(
+                        firstBox.maxY + firstPos.getY(),
+                        secondBox.maxY + secondPos.getY())
+                        - Math.max(
+                        firstBox.minY + firstPos.getY(),
+                        secondBox.minY + secondPos.getY());
+                double translatedYDepth = Math.min(
+                        firstBox.maxY + firstPos.getY() + firstDy,
+                        secondBox.maxY + secondPos.getY() + secondDy)
+                        - Math.max(
+                        firstBox.minY + firstPos.getY() + firstDy,
+                        secondBox.minY + secondPos.getY() + secondDy);
+                if (translatedYDepth > EPS && translatedYDepth > vanillaYDepth + EPS) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static VoxelShape placementBodyShape(BlockState state, VoxelShape collision) {
+        if (collision.isEmpty() || collision.max(Direction.Axis.Y) <= 1.0d + EPS) {
+            return collision;
+        }
+        VoxelShape outline = vanillaShape(state);
+        if (outline.isEmpty() || outline.min(Direction.Axis.Y) < -EPS
+                || outline.max(Direction.Axis.Y) > 1.0d + EPS) {
+            return collision;
+        }
+        VoxelShape cellBody = Shapes.box(
+                collision.min(Direction.Axis.X), collision.min(Direction.Axis.Y), collision.min(Direction.Axis.Z),
+                collision.max(Direction.Axis.X), 1.0d, collision.max(Direction.Axis.Z));
+        return Shapes.join(collision, cellBody, BooleanOp.AND);
+    }
+
+    /**
      * Single-block rule: does this block render entirely at/below its own cell floor (zero visible
      * volume in its cell — occupied space that LOOKS placeable)? {@code dy} is the block's live dy.
      */
     public static boolean isOccludedOccupancy(BlockGetter world, BlockPos pos, double dy) {
         BlockState state = world.getBlockState(pos);
-        if (state.isAir() || isTsOwned(state)) {
+        // Fact-aware guard, same reasoning as classifyVerticalPair: a placed compat slab can be a
+        // genuinely occluded occupant, and this predicate feeds the click-rescue remap — under the
+        // blanket guard a deep-placed compat slab's occupied-looking-empty cell was never rescued.
+        if (state.isAir() || isOutsideOffsetAuthority(world, pos, state)) {
             return false;
         }
         VoxelShape shape = vanillaShape(state);
@@ -117,6 +274,85 @@ public final class SlabEnsembleCoherence {
             return false;
         }
         return shape.max(Direction.Axis.Y) + dy <= EPS;
+    }
+
+    /**
+     * Does either block's canonical {@code OPEN=false}/{@code OPEN=true} collision envelope strictly
+     * overlap the other's at their immutable world-space landing offsets? At least one state must own
+     * {@link BlockStateProperties#OPEN}; a state without it contributes its one unchanged collision
+     * shape. Toggling OPEN through {@link BlockState#setValue} deliberately preserves every other
+     * property, including POWERED, facing, half, and hinge.
+     *
+     * <p>This is a pure admission classifier: collision shapes are queried context-free at origin,
+     * each cell position and dy are applied exactly once, and face/edge/corner contact remains legal.
+     * Air, compat-owned states, non-finite offsets, and empty resulting envelopes are ineligible.
+     */
+    public static boolean canonicalOpenTransitionEnvelopesOverlap(
+            BlockState firstState,
+            BlockPos firstPos,
+            double firstDy,
+            BlockState secondState,
+            BlockPos secondPos,
+            double secondDy
+    ) {
+        if (firstState == null || secondState == null || firstPos == null || secondPos == null
+                || firstState.isAir() || secondState.isAir()
+                || isTransitionEnvelopeExcluded(firstState)
+                || isTransitionEnvelopeExcluded(secondState)
+                || !Double.isFinite(firstDy) || !Double.isFinite(secondDy)
+                || (!firstState.hasProperty(BlockStateProperties.OPEN)
+                && !secondState.hasProperty(BlockStateProperties.OPEN))) {
+            return false;
+        }
+
+        VoxelShape firstEnvelope = canonicalOpenTransitionEnvelope(firstState)
+                .move(firstPos.getX(), firstPos.getY() + firstDy, firstPos.getZ());
+        VoxelShape secondEnvelope = canonicalOpenTransitionEnvelope(secondState)
+                .move(secondPos.getX(), secondPos.getY() + secondDy, secondPos.getZ());
+        if (firstEnvelope.isEmpty() || secondEnvelope.isEmpty()) {
+            return false;
+        }
+
+        for (AABB firstBox : firstEnvelope.toAabbs()) {
+            for (AABB secondBox : secondEnvelope.toAabbs()) {
+                double xDepth = Math.min(firstBox.maxX, secondBox.maxX)
+                        - Math.max(firstBox.minX, secondBox.minX);
+                double yDepth = Math.min(firstBox.maxY, secondBox.maxY)
+                        - Math.max(firstBox.minY, secondBox.minY);
+                double zDepth = Math.min(firstBox.maxZ, secondBox.maxZ)
+                        - Math.max(firstBox.minZ, secondBox.minZ);
+                if (xDepth > EPS && yDepth > EPS && zDepth > EPS) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The ADMISSION classifiers' exclusion — deliberately still BLANKET, not fact-aware. These two
+     * predicates feed placement veto gates: widening them to see placed compat slabs would let a
+     * compat-involved pair start REFUSING placements that are admitted today, which is a gameplay
+     * change needing its own slice, its own pins, and its own live pass. The fact-aware guard above
+     * covers the measurement surfaces (sentinel, recorder, mesh band, click rescue), where widening
+     * only improves reporting and rescues. Do not fold the two guards together.
+     */
+    private static boolean isTransitionEnvelopeExcluded(BlockState state) {
+        return isTsOwned(state) || CompatHooks.terrainSlabsHandlesObjectOffset(state);
+    }
+
+    private static VoxelShape canonicalOpenTransitionEnvelope(BlockState state) {
+        if (!state.hasProperty(BlockStateProperties.OPEN)) {
+            return vanillaCollisionShape(state);
+        }
+        VoxelShape closed = vanillaCollisionShape(state.setValue(BlockStateProperties.OPEN, false));
+        VoxelShape open = vanillaCollisionShape(state.setValue(BlockStateProperties.OPEN, true));
+        return Shapes.or(closed, open);
+    }
+
+    private static VoxelShape vanillaCollisionShape(BlockState state) {
+        return state.getCollisionShape(
+                EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
     }
 
     /**

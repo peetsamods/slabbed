@@ -24,7 +24,7 @@ import net.minecraft.world.level.block.state.properties.SlabType;
  *
  * <p>Each {@code @GameTest} below pins ONE canonical fixture from a distinct behavior family to its
  * expected {@code dy} and {@code src} classification (see
- * {@code docs/process/RELEASE_SANITY_CHECKLIST.md} §3). Every fixture maps to a historical fix
+ * the internal notes §3). Every fixture maps to a historical fix
  * commit; if that behavior silently re-breaks, its fixture goes RED — that is the "a behavior that
  * used to be correct silently changed" catch.
  *
@@ -257,15 +257,22 @@ public final class Slabbed2612DyFingerprintTest {
         helper.succeed();
     }
 
-    // ── I. thin layers (must NOT lower) ───────────────────────────────────────
+    // ── I. surface fill: weather-deposited stays flush, player-placed seats ────
 
+    /**
+     * Carpet SEATS on the slab it lies on. It expected 0.0 until 2026-08-20, when eligibility stopped
+     * being a block-class list: carpet is player-placed, never weather-deposited, so the biome-wide
+     * step hazard that excludes snow never applied to it, and excluding it only made carpet float half
+     * a block above its support. Weather-deposited fill still expects 0.0 — see {@link #fpPowderSnow}
+     * and the snow-layer row.
+     */
     @GameTest(structure = "fabric-gametest-api-v1:empty")
     public void fpThinLayerCarpet(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos b = new BlockPos(2, 2, 2);
         helper.setBlock(b.below(), bottomSlab());
-        helper.setBlock(b, Blocks.CARPET.white().defaultBlockState());
-        fingerprint(helper, level, b, "thin_layer_carpet", 0.0);
+        helper.setBlock(b, Blocks.WHITE_CARPET.defaultBlockState());
+        fingerprint(helper, level, b, "thin_layer_carpet", -0.5);
         helper.succeed();
     }
 
@@ -286,10 +293,10 @@ public final class Slabbed2612DyFingerprintTest {
         ServerLevel level = helper.getLevel();
         BlockPos foot = new BlockPos(2, 2, 2);
         BlockPos head = foot.east();   // FOOT.relative(facing=EAST) = head
-        BlockState footState = Blocks.BED.red().defaultBlockState()
+        BlockState footState = Blocks.RED_BED.defaultBlockState()
                 .setValue(BlockStateProperties.BED_PART, BedPart.FOOT)
                 .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
-        BlockState headState = Blocks.BED.red().defaultBlockState()
+        BlockState headState = Blocks.RED_BED.defaultBlockState()
                 .setValue(BlockStateProperties.BED_PART, BedPart.HEAD)
                 .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
         helper.setBlock(foot.below(), bottomSlab());                    // slab under FOOT only

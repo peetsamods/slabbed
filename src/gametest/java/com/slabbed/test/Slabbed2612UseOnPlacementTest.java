@@ -216,7 +216,7 @@ public final class Slabbed2612UseOnPlacementTest {
     }
 
     /**
-     * the maintainer WYSIWYG (2026-06-19, FIXED): clicking the SIDE face of a -0.5 lowered block to place a slab,
+     * MAINTAINER WYSIWYG (2026-06-19, FIXED): clicking the SIDE face of a -0.5 lowered block to place a slab,
      * even when the placement cell has SOLID GROUND below it, must FOLLOW to the lowered surface (-0.5) —
      * it lands where the crosshair clicked, NOT frozen flat 0.5 above (the maintainer's "lands 0.5 high" bug). The
      * fix: the placement-intent mixin marks the clicked-lowered-face placement, and freezeLoweredOnPlace
@@ -420,7 +420,7 @@ public final class Slabbed2612UseOnPlacementTest {
     /**
      * P26-12 RED: cantilever-against-cantilever. Slab A is placed beside a lowered block (anchored -0.5).
      * Placing slab B by clicking A's lowered side face must ALSO land -0.5 (WYSIWYG follow) and must NOT pop
-     * A back up to 0.0. the maintainer's live report: placing B sent BOTH to vanilla 0.0 (0.5 high). Drives the real
+     * A back up to 0.0. The maintainer's live report: placing B sent BOTH to vanilla 0.0 (0.5 high). Drives the real
      * useOn path on the SERVER (the authoritative dy the client now mirrors). Honest (visible-band) hit.
      */
     @GameTest(structure = "fabric-gametest-api-v1:empty")
@@ -443,6 +443,126 @@ public final class Slabbed2612UseOnPlacementTest {
         // A must NOT have popped up.
         assertSlabDy(helper, level, a, new BlockPos(3, 3, 2), -0.5,
                 "P26-12: placing B must NOT pop the existing cantilever A back up to 0.0 (NEVER-POP)");
+        helper.succeed();
+    }
+
+    /**
+     * WYSIWYG at any depth (maintainer ruling, 2026-09-01): a side placement takes the clicked
+     * face's height EXACTLY, at any depth — and the freeze must agree with the store in the same
+     * transaction. Chain: the RC3 lane lands slab A at -1.0 beside the compound; clicking A's own
+     * -1.0 face (A is a PLAIN deep slab — no compound marker, the formerly unowned case) must land
+     * B at -1.0 with the follow consumed as an ANCHOR, never the side-inherited FROZEN_FLAT stamp.
+     */
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void useOnSlabBesidePlainDeepSlabInheritsExactDepth(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        buildCompoundMinusOne(helper);
+        BlockPos owner = helper.absolutePos(new BlockPos(2, 5, 2));
+        SlabAnchorAttachment.addAnchor(level, owner, level.getBlockState(owner));
+        SlabAnchorAttachment.addCompoundFullBlockAnchor(level, owner, level.getBlockState(owner));
+        Player player = mockPlayerNear(helper, helper.absolutePos(new BlockPos(3, 6, 2)));
+
+        // A: the RC3 lane's own product — a plain slab stored at -1.0, east of the compound.
+        BlockPos a = placeSlabViaAndFindChangedSlab(helper, player, owner, Direction.EAST,
+                eastHitOffset(owner, -1.0, 0.25));
+        assertSlabDy(helper, level, a, new BlockPos(3, 5, 2), -1.0,
+                "SETUP: slab A beside the -1.0 compound must land -1.0 (established RC3 lane)");
+
+        // B: clicking A's OWN -1.0 face. Air below the landing cell. (Over air the anchor arm
+        // is reachable without the mark too — the DISCRIMINATORS here are the exact -1.0 landing
+        // and the derivation probe below; the marker asserts are anti-regression tripwires.)
+        BlockPos b = placeSlabViaAndFindChangedSlab(helper, player, a, Direction.EAST,
+                eastHitOffset(a, -1.0, 0.25));
+        BlockPos expectedB = helper.absolutePos(new BlockPos(4, 5, 2));
+        if (!b.equals(expectedB)) {
+            throw helper.assertionException(new BlockPos(4, 5, 2),
+                    "slab B landed at " + helper.relativePos(b).toShortString() + " not the east cell (4,5,2)");
+        }
+        assertSlabDy(helper, level, b, new BlockPos(4, 5, 2), -1.0,
+                "WYSIWYG any-depth: slab B clicking a plain -1.0 slab's face must land -1.0 exactly");
+        if (SlabAnchorAttachment.isFrozenFlat(level, b)) {
+            throw helper.assertionException(new BlockPos(4, 5, 2),
+                    "deep landing B must not carry the FROZEN_FLAT stamp over its -1.0 stored fact");
+        }
+        if (!SlabAnchorAttachment.isAnchored(level, b)) {
+            throw helper.assertionException(new BlockPos(4, 5, 2),
+                    "deep landing B must be anchored by the consumed WYSIWYG follow");
+        }
+
+        // The derivation lane must agree with the store when B acts as a cantilever source:
+        // a slab set beside B over air merges to B's EXACT stored depth, not the -0.5 marker floor.
+        BlockPos probe = helper.absolutePos(new BlockPos(4, 5, 3));
+        helper.setBlock(new BlockPos(4, 5, 3), bottomSlab());
+        double unstored = SlabSupport.getUnstoredYOffset(level, probe, level.getBlockState(probe));
+        if (Math.abs(unstored + 1.0) > 1.0e-6) {
+            throw helper.assertionException(new BlockPos(4, 5, 3),
+                    "derivation beside the -1.0 slab must read its stored depth exactly, got " + unstored);
+        }
+        helper.succeed();
+    }
+
+    /**
+     * The solid-ground variant of the row above, PINNED by the seat-clamp arbitration
+     * (maintainer ruling, 2026-09-02): the aim is honored to the physical limit of the landing
+     * cell. Slab B's aimed -1.0 landing would sit fully INSIDE the dirt below, so the SIDE arm
+     * clamps it to the REAL seat — flush 0.0 on the dirt, exactly what the control placement on
+     * the dirt top computes — and the stored fact and the derivation lane agree by construction
+     * (pre-ruling the store kept -1.0 while the derivation floored at -0.5, measured 2026-09-02).
+     * Slab A in the same row is the open-descent control (air below): the clamp must never touch
+     * it, its fact keeps the aim verbatim, and it carries the TWO-WRITER pin this row has always
+     * held — the freeze must not stamp FROZEN_FLAT (geometric 0.0) over a lowered stored fact.
+     */
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void useOnDeepSideLandingOverSolidGroundClampsToRealSeat(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        buildCompoundMinusOne(helper);
+        BlockPos owner = helper.absolutePos(new BlockPos(2, 5, 2));
+        SlabAnchorAttachment.addAnchor(level, owner, level.getBlockState(owner));
+        SlabAnchorAttachment.addCompoundFullBlockAnchor(level, owner, level.getBlockState(owner));
+        // Solid column under the SECOND landing cell (4,5,2) only.
+        for (int y = 1; y <= 4; y++) {
+            helper.setBlock(new BlockPos(4, y, 2), Blocks.DIRT.defaultBlockState());
+        }
+        Player player = mockPlayerNear(helper, helper.absolutePos(new BlockPos(3, 6, 2)));
+
+        BlockPos a = placeSlabViaAndFindChangedSlab(helper, player, owner, Direction.EAST,
+                eastHitOffset(owner, -1.0, 0.25));
+        assertSlabDy(helper, level, a, new BlockPos(3, 5, 2), -1.0,
+                "OPEN-DESCENT CONTROL: slab A beside the -1.0 compound must land -1.0 verbatim");
+        SlabAnchorAttachment.PlacementDyFact factA = SlabAnchorAttachment.rawPlacementDyFact(level, a);
+        if (!factA.present() || Math.abs(factA.valueOrNaN() + 1.0) > 1.0e-6) {
+            throw helper.assertionException(new BlockPos(3, 5, 2),
+                    "open-descent fact must keep the aim verbatim (-1.0), got "
+                            + (factA.present() ? Double.toString(factA.valueOrNaN()) : "absent"));
+        }
+        if (SlabAnchorAttachment.isFrozenFlat(level, a)) {
+            throw helper.assertionException(new BlockPos(3, 5, 2),
+                    "the freeze must not stamp FROZEN_FLAT over a lowered stored fact");
+        }
+
+        BlockPos b = placeSlabViaAndFindChangedSlab(helper, player, a, Direction.EAST,
+                eastHitOffset(a, -1.0, 0.25));
+        BlockPos expectedB = helper.absolutePos(new BlockPos(4, 5, 2));
+        if (!b.equals(expectedB)) {
+            throw helper.assertionException(new BlockPos(4, 5, 2),
+                    "slab B landed at " + helper.relativePos(b).toShortString() + " not the east cell (4,5,2)");
+        }
+        double storedB = SlabSupport.getYOffset(level, b, level.getBlockState(b));
+        SlabAnchorAttachment.PlacementDyFact factB = SlabAnchorAttachment.rawPlacementDyFact(level, b);
+        if (!factB.present() || Math.abs(factB.valueOrNaN()) > 1.0e-6) {
+            throw helper.assertionException(new BlockPos(4, 5, 2),
+                    "solid-ground landing must store the REAL seat (0.0, maintainer ruling 2026-09-02), got fact "
+                            + (factB.present() ? Double.toString(factB.valueOrNaN()) : "absent"));
+        }
+        if (Math.abs(storedB) > 1.0e-6) {
+            throw helper.assertionException(new BlockPos(4, 5, 2),
+                    "the derivation lane must agree with the clamped fact (0.0), got " + storedB);
+        }
+        if (!SlabAnchorAttachment.isFrozenFlat(level, b)) {
+            throw helper.assertionException(new BlockPos(4, 5, 2),
+                    "a follow whose seat admits no lowering lands FLUSH and must take the FLAT stamp"
+                            + " — the freeze verdict must agree with the flush fact (two-writer law)");
+        }
         helper.succeed();
     }
 
@@ -490,6 +610,166 @@ public final class Slabbed2612UseOnPlacementTest {
                     "P26-8 useOn: same-height lowered fence should connect WEST to the clicked lowered fence");
         }
         helper.succeed();
+    }
+
+    /**
+     * REGRESSION (the maintainer live report, 2026-08-04) — {@code RELEASE_SANITY_CHECKLIST.md} §G row G2a:
+     * two {@code oak_fence} on two side-by-side bottom slabs at the SAME height MUST connect. In game
+     * they did not: both arms were cut.
+     *
+     * <p>Why the sibling above ({@link #useOnFenceClickingLoweredFenceOverAirFollowsToMinusHalf})
+     * could not catch it: the gametest JVM pins {@code slabbed.frozenDy=false} (build.gradle, the
+     * frozen-OFF compatibility floor), and the whole bug only exists when the SHIPPED default
+     * {@code FROZEN_DY_ENABLED=true} is in force. Under frozen-ON a connector's height read is the
+     * stored placement fact, and a real player placement publishes that fact only AFTER vanilla's
+     * {@code place()} returns — i.e. after the new fence's own {@code getStateForPlacement} and after
+     * the existing neighbour's {@code setBlock}-driven {@code updateShape}. At both of those decision
+     * points the new fence had no fact and read stable-flat {@code 0.0} while its neighbour read its
+     * true {@code -0.5}, so the stepped-connection rule fired on BOTH ends and the cut arms were baked
+     * into the persisted blockstate. This test therefore forces frozen-ON locally, exactly as
+     * {@code UpwardContinuationValidationTest} / {@code NeighborUpdateInvarianceTest} do, and drives
+     * BOTH fences through the real {@code useOn} path so both actually earn a published fact.
+     *
+     * <p>The fix is a timing correction only — {@code ConnectorPlacementSettle} re-runs vanilla's own
+     * arm derivation once the fact exists. The complementary break rule (§G row G1 / S6: fences must
+     * NOT connect across a slab-height step) is unaffected, because after the settle the two cells
+     * still read genuinely different frozen heights; that direction is covered by
+     * {@code Slabbed2612ConnectorSurvivalTest}'s stepped fence/pane/wall rows.
+     */
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void useOnTwoFencesOnAdjacentBottomSlabsConnectUnderFrozenDy(GameTestHelper helper) {
+        boolean previousFrozen = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            ServerLevel level = helper.getLevel();
+            helper.setBlock(new BlockPos(2, 1, 2), Blocks.STONE.defaultBlockState());
+            helper.setBlock(new BlockPos(3, 1, 2), Blocks.STONE.defaultBlockState());
+            helper.setBlock(new BlockPos(2, 2, 2), bottomSlab());
+            helper.setBlock(new BlockPos(3, 2, 2), bottomSlab());
+            BlockPos westSlab = helper.absolutePos(new BlockPos(2, 2, 2));
+            BlockPos eastSlab = helper.absolutePos(new BlockPos(3, 2, 2));
+            Player player = mockPlayerNear(helper, helper.absolutePos(new BlockPos(2, 5, 2)));
+
+            BlockPos westFence = placeBlockVia(player, westSlab, Direction.UP, upHit(westSlab), Blocks.OAK_FENCE);
+            log("g2a_west_fence_on_bottom_slab", level, westFence);
+            assertBlockDy(helper, level, westFence, new BlockPos(2, 3, 2), Blocks.OAK_FENCE, -0.5,
+                    "G2a premise: the first fence placed on a bottom slab freezes at -0.5");
+
+            BlockPos eastFence = placeBlockVia(player, eastSlab, Direction.UP, upHit(eastSlab), Blocks.OAK_FENCE);
+            log("g2a_east_fence_on_bottom_slab", level, eastFence);
+            assertBlockDy(helper, level, eastFence, new BlockPos(3, 3, 2), Blocks.OAK_FENCE, -0.5,
+                    "G2a premise: the second fence placed on the adjacent bottom slab also freezes at -0.5");
+
+            BlockState eastState = level.getBlockState(eastFence);
+            BlockState westState = level.getBlockState(westFence);
+            if (!eastState.getValue(CrossCollisionBlock.WEST)) {
+                throw helper.assertionException(new BlockPos(3, 3, 2),
+                        "G2a: the newly placed fence must connect WEST to the same-height fence beside it — "
+                        + "its arm was decided before its own placement height was published");
+            }
+            if (!westState.getValue(CrossCollisionBlock.EAST)) {
+                throw helper.assertionException(new BlockPos(2, 3, 2),
+                        "G2a: the already-placed fence must connect EAST to the new same-height fence — "
+                        + "its updateShape ran mid-placement, while the new cell still had no published height");
+            }
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = previousFrozen;
+        }
+        helper.succeed();
+    }
+
+    /**
+     * REGRESSION (shipped-config only): the placement-time attachment classifiers must see the REAL
+     * height of the placement they are classifying, not the pre-publication stand-in.
+     *
+     * <p>{@code SlabAnchorAttachment.freezeLoweredOnPlace} runs at {@code Block.setPlacedBy} HEAD,
+     * which is strictly BEFORE C3 publishes the placement fact for that cell (C3 publishes after
+     * {@code BlockItem.place} returns). Under the SHIPPED default {@code FROZEN_DY_ENABLED=true} the
+     * public height read at a fact-less cell is the stable-flat {@code 0.0}, so every genuinely
+     * lowered placement was filed as {@code FROZEN_FLAT} instead of as an anchor. Height itself stayed
+     * correct (C3's store is authoritative for height), but {@code isAnchored}/{@code isFrozenFlat}
+     * and the carrier/marker family are consumed by never-pop, carrier qualification and the compound
+     * markers — so the WRONG family was recorded for the whole shipped configuration.
+     *
+     * <p>The gametest JVM pins {@code slabbed.frozenDy=false} (build.gradle, the frozen-OFF
+     * compatibility floor), where the two height entries are the same code and the bug cannot exist —
+     * hence the local force, exactly as the G2a connector scene above does.
+     *
+     * <p>Subject choice: the full block on a bottom slab pins the stored height, but its anchor is
+     * ALSO reachable through {@code qualifiesForAnchor}'s pure-state {@code hasBottomSlabBelow} lane,
+     * so it cannot discriminate. The SLAB on the lowered full block can: slabs are rejected by
+     * {@code isOrdinaryFullBlockAnchorCandidate}, so the classifier's own height branch is the only
+     * thing that can anchor it. Both are driven through the real {@code useOn} path so every cell in
+     * the stack earns a published fact, the way a player's would.
+     */
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void useOnLoweredPlacementIsClassifiedAnchoredUnderFrozenDy(GameTestHelper helper) {
+        boolean previousFrozen = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            ServerLevel level = helper.getLevel();
+            helper.setBlock(new BlockPos(2, 1, 2), Blocks.STONE.defaultBlockState());
+            BlockPos ground = helper.absolutePos(new BlockPos(2, 1, 2));
+            Player player = mockPlayerNear(helper, helper.absolutePos(new BlockPos(2, 5, 2)));
+
+            BlockPos slab = placeBlockVia(player, ground, Direction.UP, upHit(ground), Blocks.STONE_SLAB);
+            assertStoredDy(helper, level, slab, new BlockPos(2, 2, 2), 0.0,
+                    "premise: the bottom slab placed on flush ground stores 0.0");
+
+            // (a) the full block on that bottom slab lands and STORES -0.5 ...
+            BlockPos fullBlock = placeBlockVia(player, slab, Direction.UP, upHit(slab), Blocks.STONE);
+            assertBlockDy(helper, level, fullBlock, new BlockPos(2, 3, 2), Blocks.STONE, -0.5,
+                    "premise: the full block placed on a bottom slab is drawn at -0.5");
+            assertStoredDy(helper, level, fullBlock, new BlockPos(2, 3, 2), -0.5,
+                    "(a): the full block on a bottom slab stores -0.5");
+            // ... and (b) is filed as ANCHORED, never as frozen-flat.
+            assertAnchoredNotFrozenFlat(helper, level, fullBlock, new BlockPos(2, 3, 2),
+                    "(b): the full block placed on a bottom slab");
+
+            // The discriminating subject: a SLAB on that lowered full block. Nothing but the
+            // classifier's own height branch can anchor this one.
+            BlockPos rider = placeBlockVia(player, fullBlock, Direction.UP, upHit(fullBlock),
+                    Blocks.STONE_SLAB);
+            log("frozen_slab_on_lowered_full_block", level, rider);
+            if (!(level.getBlockState(rider).getBlock() instanceof SlabBlock)) {
+                throw helper.assertionException(new BlockPos(2, 4, 2),
+                        "premise: useOn must place a slab on the lowered full block, got "
+                                + level.getBlockState(rider).getBlock());
+            }
+            assertStoredDy(helper, level, rider, new BlockPos(2, 4, 2), -0.5,
+                    "(a): the slab riding the lowered full block stores -0.5");
+            assertAnchoredNotFrozenFlat(helper, level, rider, new BlockPos(2, 4, 2),
+                    "(b): the slab placed on a lowered full block");
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = previousFrozen;
+        }
+        helper.succeed();
+    }
+
+    /** Asserts the C3-stored placement height at {@code abs} (the frozen-ON render authority). */
+    private static void assertStoredDy(GameTestHelper helper, ServerLevel level, BlockPos abs,
+                                       BlockPos relForErr, double expectedDy, String what) {
+        double stored = SlabAnchorAttachment.storedPlacementDy(level, abs);
+        if (Double.isNaN(stored)) {
+            throw helper.assertionException(relForErr, what + ": no placement height was stored at all");
+        }
+        if (Math.abs(stored - expectedDy) > EPS) {
+            throw helper.assertionException(relForErr,
+                    what + ": expected stored dy=" + expectedDy + " got " + stored);
+        }
+    }
+
+    /** The classifier saw the real height: the cell is anchored and is NOT filed flat. */
+    private static void assertAnchoredNotFrozenFlat(GameTestHelper helper, ServerLevel level, BlockPos abs,
+                                                    BlockPos relForErr, String what) {
+        if (SlabAnchorAttachment.isFrozenFlat(level, abs)) {
+            throw helper.assertionException(relForErr, what + " must NOT be filed FROZEN_FLAT — the "
+                    + "classifier read the pre-publication stand-in instead of its real placement height");
+        }
+        if (!SlabAnchorAttachment.isAnchored(level, abs)) {
+            throw helper.assertionException(relForErr, what + " must be ANCHORED — a lowered placement "
+                    + "records an anchor so a later support removal cannot pop it");
+        }
     }
 
     // ── A1: freeze-on-place via the REAL useOn path — slab on its OWN flush ground beside a lowered
@@ -603,7 +883,7 @@ public final class Slabbed2612UseOnPlacementTest {
     }
 
     /**
-     * the maintainer live RED (2026-06-21): clicking the visible UP face of an anchored lowered TOP slab must stack
+     * The maintainer live RED (2026-06-21): clicking the visible UP face of an anchored lowered TOP slab must stack
      * a new bottom slab on that lowered surface. It must not reinterpret the UP hit as a DOWN merge and
      * fill the lower half underneath the clicked slab.
      */

@@ -37,6 +37,48 @@ public final class StateChangeAnchorTest {
         SlabAnchorAttachment.freezeLoweredOnPlace(w, pos, w.getBlockState(pos));
     }
 
+    /**
+     * A SLAB that changes kind in place keeps its height: a compat grass slab turning into its dirt
+     * slab when covered (the way vanilla grass turns to dirt) is the block STAYING with the same shape,
+     * not a new placement (LAW 1 corollary, maintainer ruling 2026-09-13). Live on 1.21.1 with Terrain
+     * Slabs: the converted slab popped up to grid height and sank into the block above. Vanilla stands
+     * in here: a lowered stone slab becomes an oak slab of the same shape.
+     *
+     * <p>MUTATION that must redden this row alone: drop the same-shape clause from
+     * {@code SlabAnchorAttachment.replacementPreservesAnchor}.
+     */
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void inPlaceSlabKindChangeWithTheSameShapeKeepsAnchorAndDy(GameTestHelper helper) {
+        ServerLevel w = helper.getLevel();
+        BlockPos support = helper.absolutePos(new BlockPos(3, 2, 3));
+        BlockPos slab = support.above();
+        w.setBlock(support, bottomSlab(), Block.UPDATE_CLIENTS);
+        w.setBlock(slab, Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM), Block.UPDATE_CLIENTS);
+        // The slab's recorded seat, authored the way a placement leaves it; read with the store ON,
+        // the way the shipped jar reads (the test JVM defaults to the store OFF).
+        SlabAnchorAttachment.writePlacementDy(w, slab, -0.5d);
+        boolean previous = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            double before = SlabSupport.getYOffset(w, slab, w.getBlockState(slab));
+            if (!Double.isFinite(SlabAnchorAttachment.storedPlacementDy(w, slab)) || Math.abs(before + 0.5d) > EPS) {
+                throw helper.assertionException("precondition: the lowered slab must carry its seat, dy=" + before);
+            }
+            // Stone slab -> oak slab: a block-KIND change at the SAME position with the SAME shape.
+            w.setBlock(slab, Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM), Block.UPDATE_ALL);
+            double stored = SlabAnchorAttachment.storedPlacementDy(w, slab);
+            double after = SlabSupport.getYOffset(w, slab, w.getBlockState(slab));
+            if (!Double.isFinite(stored) || Math.abs(after - before) > EPS) {
+                throw helper.assertionException("a slab that changes kind in place with the same shape must keep its height: before="
+                        + before + " after=" + after + " stored=" + stored
+                        + " — the converted slab pops up (the Terrain Slabs grass->dirt slab report)");
+            }
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = previous;
+        }
+        helper.succeed();
+    }
+
     @GameTest(structure = "fabric-gametest-api-v1:empty")
     public void inPlaceTransformKeepsAnchorAndDy(GameTestHelper helper) {
         ServerLevel w = helper.getLevel();
@@ -140,6 +182,52 @@ public final class StateChangeAnchorTest {
         if (SlabAnchorAttachment.isAnchored(w, block)) {
             throw helper.assertionException(
                     "replacing the anchored full block with a slab (non-lock) MUST clear the anchor");
+        }
+        helper.succeed();
+    }
+
+    /**
+     * T7 (26.3 port audit): tilling a lowered dirt block into farmland is the same in-place kind
+     * change as grass -> dirt, now reachable through 26.3's data-driven block transformers. LAW 1
+     * says the placed height must survive it. Farmland is 15/16 tall, which the ordinary full-block
+     * eligibility gate rejects, so this row is expected to go RED on the unfixed tree — it names the
+     * gap; the fix waits for a maintainer ruling (maintainer notes, 2026-09-03).
+     */
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void inPlaceTillToFarmlandKeepsAnchorAndDy(GameTestHelper helper) {
+        assertInPlaceTransformKeepsLock(helper, Blocks.DIRT.defaultBlockState(),
+                Blocks.FARMLAND.defaultBlockState(), "dirt->farmland (hoe)");
+    }
+
+    /** T7 sibling: the shovel's grass -> dirt path transform (dirt path is also 15/16 tall). */
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void inPlaceShovelToDirtPathKeepsAnchorAndDy(GameTestHelper helper) {
+        assertInPlaceTransformKeepsLock(helper, Blocks.GRASS_BLOCK.defaultBlockState(),
+                Blocks.DIRT_PATH.defaultBlockState(), "grass->dirt path (shovel)");
+    }
+
+    private static void assertInPlaceTransformKeepsLock(GameTestHelper helper, BlockState placed,
+                                                        BlockState transformed, String label) {
+        ServerLevel w = helper.getLevel();
+        BlockPos slab = helper.absolutePos(new BlockPos(3, 2, 3));
+        BlockPos block = slab.above();
+        w.setBlock(slab, bottomSlab(), Block.UPDATE_CLIENTS);
+        w.setBlock(block, placed, Block.UPDATE_CLIENTS);
+        onPlaced(w, block);
+        if (!SlabAnchorAttachment.isAnchored(w, block)) {
+            throw helper.assertionException("precondition: " + label + " subject on a bottom slab is anchored");
+        }
+        double before = SlabSupport.getYOffset(w, block, w.getBlockState(block));
+        w.setBlock(block, transformed, Block.UPDATE_ALL);
+        if (!SlabAnchorAttachment.isAnchored(w, block)) {
+            throw helper.assertionException(
+                    "LAW 1: the height-lock MUST survive the in-place " + label + " transform");
+        }
+        double after = SlabSupport.getYOffset(w, block, w.getBlockState(block));
+        if (Math.abs(after - before) > EPS) {
+            throw helper.assertionException(
+                    "LAW 1: dy must not jump on the in-place " + label + " transform: before=" + before
+                            + " after=" + after);
         }
         helper.succeed();
     }

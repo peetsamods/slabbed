@@ -146,9 +146,10 @@ public final class SlabRigCommandSmokeTest {
         }
         String status = String.join("\n", messages);
         for (String required : new String[]{
-                "[slabrig] hangs catalog", "runtimeItems=1537", "subjects=163", "routes=38740",
+                // runtimeItems: 1506 vanilla + the two compat-eligibility twin fixture BlockItems.
+                "[slabrig] hangs catalog", "runtimeItems=1508", "subjects=162", "routes=38716",
                 "paintingVariants=51", "randomPlaceable=47", "catalogHash=",
-                "minecraft=26.2", "runtimeContentSha256=", "paintingRegistry=minecraft:painting_variant",
+                "minecraft=26.1.2", "runtimeContentSha256=", "paintingRegistry=minecraft:painting_variant",
                 "placeableTag=minecraft:placeable", "paintingComponent=minecraft:painting/variant",
                 "paintingHash=", "executionIdentity=", "artifactSha256=",
                 "playerProof=ABSENT", "worldMutation=NONE", "artifact="}) {
@@ -170,33 +171,48 @@ public final class SlabRigCommandSmokeTest {
         var slabrig = live.getRoot().getChild("slabrig");
         var hangs = slabrig == null ? null : slabrig.getChild("hangs");
         if (hangs == null || hangs.getChild("catalog") == null) {
-            throw h.assertionException("RIG-3B2B1 grammar test lost the existing hangs catalog node");
+            throw h.assertionException("RIG-3B3A grammar test lost the existing hangs catalog node");
         }
         var direct = hangs.getChild("direct");
         if (direct == null || direct.getChild("status") == null || direct.getChild("resume") == null
                 || direct.getChild("clear") == null || direct.getChild("route_index") == null) {
-            throw h.assertionException("RIG-3B2B1 production dispatcher lacks exact hangs direct nodes");
+            throw h.assertionException("RIG-3B3A production dispatcher lacks exact hangs direct nodes");
         }
 
         CommandDispatcher<CommandSourceStack> isolated = new CommandDispatcher<>();
         SlabRigCommand.register(isolated);
-        var valid = isolated.parse(
-                "slabrig hangs direct 6143 topology 42 paintings 1 force", source);
-        if (valid.getReader().canRead() || !valid.getExceptions().isEmpty()
-                || valid.getContext().getCommand() == null) {
-            throw h.assertionException("exact RIG-3B2B1 direct grammar did not parse: "
-                    + valid.getExceptions());
+        for (int page = 1; page <= 4; page++) {
+            for (String suffix : List.of("", " force")) {
+                var valid = isolated.parse(
+                        "slabrig hangs direct 6137 topology 42 paintings " + page + suffix,
+                        source);
+                if (valid.getReader().canRead() || !valid.getExceptions().isEmpty()
+                        || valid.getContext().getCommand() == null) {
+                    throw h.assertionException("exact RIG-3B3A page " + page
+                            + " direct grammar did not parse: " + valid.getExceptions());
+                }
+            }
         }
         for (String invalid : List.of(
                 "slabrig hangs direct",
                 "slabrig hangs direct force",
-                "slabrig hangs direct 6143 42 1",
-                "slabrig hangs direct 6143 topology 42 paintings",
-                "slabrig hangs direct 6143 topology 42 paintings 1 force junk")) {
+                "slabrig hangs direct 6142 topology 42 paintings 1",
+                "slabrig hangs direct 6144 topology 42 paintings 1",
+                "slabrig hangs direct 6137 topology 41 paintings 1",
+                "slabrig hangs direct 6137 topology 43 paintings 1",
+                "slabrig hangs direct 6137 42 1",
+                "slabrig hangs direct 6137 42 paintings 1",
+                "slabrig hangs direct 6137 topology 42 1",
+                "slabrig hangs direct 6137 topology 42 paintings",
+                "slabrig hangs direct 6137 topology 42 paintings 0",
+                "slabrig hangs direct 6137 topology 42 paintings 5",
+                "slabrig hangs direct 6137 paintings 1 topology 42",
+                "slabrig hangs direct 6137 topology 42 paintings 1 junk",
+                "slabrig hangs direct 6137 topology 42 paintings 1 force junk")) {
             var parsed = isolated.parse(invalid, source);
             if (!parsed.getReader().canRead() && parsed.getExceptions().isEmpty()
                     && parsed.getContext().getCommand() != null) {
-                throw h.assertionException("invalid RIG-3B2B1 grammar parsed fully: /" + invalid);
+                throw h.assertionException("invalid RIG-3B3A grammar parsed fully: /" + invalid);
             }
         }
         var denied = isolated.parse("slabrig hangs direct status",
@@ -207,7 +223,7 @@ public final class SlabRigCommandSmokeTest {
         }
         String after = noWorldFingerprint(h, world, source);
         if (!before.equals(after)) {
-            throw h.assertionException("parse-only RIG-3B2B1 grammar check changed world/session state\nbefore="
+            throw h.assertionException("parse-only RIG-3B3A grammar check changed world/session state\nbefore="
                     + before + "\nafter=" + after);
         }
         h.succeed();
@@ -328,12 +344,10 @@ public final class SlabRigCommandSmokeTest {
         BlockPos laterSubject = bCell.above();
         w.setBlock(laterSubject, Blocks.GOLD_BLOCK.defaultBlockState(), 3);
         BlockPos alreadyAirAttachment = bCell.above(2);
-        w.setBlock(alreadyAirAttachment, Blocks.GOLD_BLOCK.defaultBlockState(), 2);
-        SlabAnchorAttachment.capturePlacementDy(w, alreadyAirAttachment,
-                w.getBlockState(alreadyAirAttachment));
         w.setBlock(alreadyAirAttachment, Blocks.AIR.defaultBlockState(), 2);
+        SlabAnchorAttachment.writePlacementDy(w, alreadyAirAttachment, -0.5d);
         if (Double.isNaN(SlabAnchorAttachment.storedPlacementDy(w, alreadyAirAttachment))) {
-            throw h.assertionException("premise: flag-2 removal must leave a stored-dy touch on the air slot");
+            throw h.assertionException("premise: the air guard fixture must carry a stored-dy touch");
         }
         exec(h, source, "slabrig clear");
         assertAir(h, w, sCell, "recipe S after clear");
@@ -479,12 +493,11 @@ public final class SlabRigCommandSmokeTest {
         SlabAnchorAttachment.capturePlacementDy(w, reservedOnly, w.getBlockState(reservedOnly));
         double stored = SlabAnchorAttachment.storedPlacementDy(w, reservedOnly);
         BlockPos hauntedAir = base.offset(-2, 1, -2);
-        w.setBlock(hauntedAir, Blocks.GOLD_BLOCK.defaultBlockState(), 2);
-        SlabAnchorAttachment.capturePlacementDy(w, hauntedAir, w.getBlockState(hauntedAir));
         w.setBlock(hauntedAir, Blocks.AIR.defaultBlockState(), 2);
+        SlabAnchorAttachment.writePlacementDy(w, hauntedAir, -0.5d);
         double hauntedStored = SlabAnchorAttachment.storedPlacementDy(w, hauntedAir);
         if (Double.isNaN(hauntedStored)) {
-            throw h.assertionException("premise: flag-2 air must retain haunted stored dy");
+            throw h.assertionException("premise: the haunted air fixture must carry stored dy");
         }
 
         int built = tryExec(source, "slabrig cases 1 force");
@@ -622,13 +635,11 @@ public final class SlabRigCommandSmokeTest {
                 h.absolutePos(new BlockPos(30, 2, 0)));
         BlockPos base = SlabRigCommand.rigBase(source);
         BlockPos hauntedEffect = base.above();
-        world.setBlock(hauntedEffect, Blocks.GOLD_BLOCK.defaultBlockState(), 2);
-        SlabAnchorAttachment.capturePlacementDy(world, hauntedEffect,
-                world.getBlockState(hauntedEffect));
         world.setBlock(hauntedEffect, Blocks.AIR.defaultBlockState(), 2);
+        SlabAnchorAttachment.writePlacementDy(world, hauntedEffect, -0.5d);
         double before = SlabAnchorAttachment.storedPlacementDy(world, hauntedEffect);
         if (Double.isNaN(before)) {
-            throw h.assertionException("premise: flag-2 air must retain stored dy inside effect cell");
+            throw h.assertionException("premise: the effect guard fixture must carry stored dy");
         }
 
         int refused = tryExec(source, "slabrig cases 1");
@@ -667,14 +678,15 @@ public final class SlabRigCommandSmokeTest {
                 .relative(facing.getClockWise(), (item.index() % 4) * 8)
                 .relative(facing, (topology.index() % 4) * 8);
         BlockPos topSlab = tile.above(3 + topology.recipe().length());
+        BlockPos proxyTarget = topSlab.above();
         boolean[] injected = {false};
         try {
-            SlabRigCommand.installCasePostUseHookForTests(source, definition.id(), () -> {
+            SlabRigGameTestSeams.installPostUseHook(world, player, proxyTarget, () -> {
                 BlockState state = world.getBlockState(topSlab);
                 double stored = SlabAnchorAttachment.storedPlacementDy(world, topSlab);
                 if (!(state.getBlock() instanceof SlabBlock) || Double.isNaN(stored)) {
                     throw h.assertionException(
-                            "premise: SBSBS terminal S must be a stored slab before reset injection");
+                            "premise: scoped target hook must observe the frozen top slab");
                 }
                 injected[0] = true;
                 SlabAnchorAttachment.removeAnchor(world, topSlab);
@@ -720,7 +732,7 @@ public final class SlabRigCommandSmokeTest {
                 }
                 exec(h, source, "slabrig clear");
             } finally {
-                SlabRigCommand.clearCasePostUseHookForTests(source);
+                SlabRigGameTestSeams.clearPostUseHook(world, player, proxyTarget);
             }
         } finally {
             SlabAnchorAttachment.FROZEN_DY_ENABLED = savedFrozenMode;
@@ -728,7 +740,7 @@ public final class SlabRigCommandSmokeTest {
         h.succeed();
     }
 
-    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    @GameTest(structure = "slabbed_gametest:rig2_board")
     public void slabrigSameCountVanishIsNeverReportedAsRefusal(GameTestHelper h) {
         if (!"REFUSED_NO_CHANGE".equals(SlabRigCommand.classifyAbsentSubject(
                 false, "minecraft:stone", 1, "minecraft:stone", 1, false))
@@ -742,75 +754,160 @@ public final class SlabRigCommandSmokeTest {
                     "absent-subject truth table must independently cover action, transformation, and residuals");
         }
         ServerLevel world = h.getLevel();
-        BlockPos survivalSupport = h.absolutePos(new BlockPos(1, 1, 1));
-        BlockPos survivalTarget = survivalSupport.above();
-        world.setBlock(survivalSupport, Blocks.STONE.defaultBlockState(), 3);
+        SlabRigCaseCatalog.Snapshot snapshot = SlabRigCaseCatalog.snapshot();
+        SlabRigCaseCatalog.Topology topology = snapshot.topologies().stream()
+                .filter(candidate -> candidate.index() == 0)
+                .findFirst().orElseThrow();
+        SlabRigCaseCatalog.CatalogItem item = snapshot.items().stream()
+                .filter(candidate -> "minecraft:stone".equals(candidate.id()))
+                .findFirst().orElseThrow();
+        SlabRigCaseCatalog.CaseDefinition definition = SlabRigCaseCatalog.caseAt(snapshot,
+                (long) item.index() * snapshot.topologies().size() + topology.index());
+        int page = pageForItem(snapshot, item.id(), topology.index());
+        Direction facing = Direction.SOUTH;
+
         Player survival = h.makeMockPlayer(GameType.SURVIVAL);
+        CommandSourceStack survivalSource = playerSourceAt(world, survival,
+                h.absolutePos(new BlockPos(30, 2, 0)));
+        BlockPos survivalSupport = SlabRigCommand.rigBase(survivalSource)
+                .relative(facing.getClockWise(), (item.index() % 4) * 8)
+                .relative(facing, (topology.index() % 4) * 8);
+        BlockPos survivalTarget = survivalSupport.above();
         boolean[] survivalPlaced = {false};
-        SlabRigCommand.CasePlacementProbeForTests survivalProbe =
-                SlabRigCommand.probeCasePlacementForTests(
-                        world, survival, Items.POWDER_SNOW_BUCKET,
-                        survivalSupport, survivalTarget, () -> {
-                            if (!world.getBlockState(survivalTarget).is(Blocks.POWDER_SNOW)) {
-                                throw h.assertionException(
-                                        "premise: survival powder-snow bucket must place its subject before vanish");
-                            }
-                            survivalPlaced[0] = true;
-                            world.setBlock(survivalTarget, Blocks.AIR.defaultBlockState(), 3);
-                        });
-        if (!survivalPlaced[0]
-                || !"PLACED_THEN_VANISHED".equals(survivalProbe.outcome())
-                || !survivalProbe.interactionConsumesAction()
-                || survivalProbe.persistentSubjectPresent()
-                || !"minecraft:powder_snow_bucket".equals(survivalProbe.stackItemBefore())
-                || !"minecraft:bucket".equals(survivalProbe.stackItemAfter())
-                || survivalProbe.stackBefore() != 1 || survivalProbe.stackAfter() != 1
-                || survivalProbe.error() != null || survivalProbe.outsideEffect()) {
-            throw h.assertionException(
-                    "same-count survival item transformation must be an explicit vanished red: "
-                            + survivalProbe);
+        SlabRigGameTestSeams.installPlacementProbe(
+                world, survival, survivalTarget, Items.POWDER_SNOW_BUCKET, () -> {
+                    if (!world.getBlockState(survivalTarget).is(Blocks.POWDER_SNOW)) {
+                        throw h.assertionException(
+                                "premise: real survival proxy path must place powder snow before vanish");
+                    }
+                    survivalPlaced[0] = true;
+                    world.setBlock(survivalTarget, Blocks.AIR.defaultBlockState(), 3);
+                });
+        try {
+            if (tryExec(survivalSource, "slabrig cases " + page + " force") != 1
+                    || !survivalPlaced[0]) {
+                throw h.assertionException(
+                        "survival vanished case must execute through the real SlabRig page");
+            }
+            SlabRigGameTestSeams.PlacementProbe survivalProbe =
+                    SlabRigGameTestSeams.takePlacementProbe(
+                            world, survival, survivalTarget);
+            JsonObject survivalRow = caseRow(h,
+                    SlabRigCommand.trackedCaseManifestJsonForTests(survivalSource),
+                    definition.id());
+            if (!"EXECUTED".equals(survivalRow.get("attemptStatus").getAsString())
+                    || !"PLACED_THEN_VANISHED".equals(
+                    survivalRow.get("outcome").getAsString())
+                    || !survivalRow.get("interactionConsumesAction").getAsBoolean()
+                    || survivalRow.get("persistentSubjectPresent").getAsBoolean()
+                    || !"minecraft:powder_snow_bucket".equals(
+                    survivalRow.get("stackItemBefore").getAsString())
+                    || !"minecraft:bucket".equals(
+                    survivalRow.get("stackItemAfter").getAsString())
+                    || survivalRow.get("stackBefore").getAsInt() != 1
+                    || survivalRow.get("stackAfter").getAsInt() != 1
+                    || survivalRow.getAsJsonArray("actualChanges").size()
+                    != survivalProbe.observedChangeCount()
+                    || !survivalRow.get("interactionResult").getAsString()
+                    .equals(survivalProbe.interactionResult())
+                    || !survivalProbe.interactionConsumesAction()
+                    || survivalProbe.persistentSubjectPresent()
+                    || !"minecraft:powder_snow_bucket".equals(
+                    survivalProbe.stackItemBefore())
+                    || !"minecraft:bucket".equals(survivalProbe.stackItemAfter())
+                    || survivalProbe.stackBefore() != 1 || survivalProbe.stackAfter() != 1
+                    || survivalProbe.error() != null || survivalProbe.outsideEffect()) {
+                throw h.assertionException(
+                        "real survival manifest must report the same-count transformed item as vanished: "
+                                + survivalRow + " attempt=" + survivalProbe);
+            }
+            exec(h, survivalSource, "slabrig clear");
+            if (!"none".equals(SlabRigCommand.trackedManifestStatus(survivalSource))
+                    || !world.getBlockState(survivalSupport).isAir()
+                    || !world.getBlockState(survivalTarget).isAir()
+                    || !Double.isNaN(
+                    SlabAnchorAttachment.storedPlacementDy(world, survivalTarget))) {
+                throw h.assertionException(
+                        "real survival page clear must remove structure, subject, and store evidence");
+            }
+        } finally {
+            SlabRigGameTestSeams.clearPostUseHook(
+                    world, survival, survivalTarget);
         }
 
-        BlockPos creativeSupport = h.absolutePos(new BlockPos(4, 1, 1));
-        BlockPos creativeTarget = creativeSupport.above();
-        world.setBlock(creativeSupport, Blocks.STONE.defaultBlockState(), 3);
         Player creative = h.makeMockPlayer(GameType.CREATIVE);
-        // makeMockPlayer records the requested mode but direct ItemStack.useOn consults this flag.
+        CommandSourceStack creativeSource = playerSourceAt(world, creative,
+                h.absolutePos(new BlockPos(30, 2, 0)));
+        BlockPos creativeSupport = SlabRigCommand.rigBase(creativeSource)
+                .relative(facing.getClockWise(), (item.index() % 4) * 8)
+                .relative(facing, (topology.index() % 4) * 8);
+        BlockPos creativeTarget = creativeSupport.above();
+        // makeMockPlayer records the requested mode but ItemStack.useOn consults this flag.
         creative.getAbilities().instabuild = true;
         boolean[] creativePlaced = {false};
-        SlabRigCommand.CasePlacementProbeForTests creativeProbe =
-                SlabRigCommand.probeCasePlacementForTests(
-                        world, creative, Items.STONE,
-                        creativeSupport, creativeTarget, () -> {
-                            BlockState placed = world.getBlockState(creativeTarget);
-                            if (!placed.is(Blocks.STONE)) {
-                                throw h.assertionException(
-                                        "premise: creative block item must place its subject before vanish");
-                            }
-                            creativePlaced[0] = true;
-                            SlabAnchorAttachment.capturePlacementDy(world, creativeTarget, placed);
-                            world.setBlock(creativeTarget, Blocks.AIR.defaultBlockState(), 2);
-                        });
-        if (!creativePlaced[0]
-                || !"PLACED_THEN_VANISHED".equals(creativeProbe.outcome())
-                || !creativeProbe.interactionConsumesAction()
-                || creativeProbe.persistentSubjectPresent()
-                || !"minecraft:stone".equals(creativeProbe.stackItemBefore())
-                || !"minecraft:stone".equals(creativeProbe.stackItemAfter())
-                || creativeProbe.stackBefore() != 1 || creativeProbe.stackAfter() != 1
-                || creativeProbe.observedChangeCount() < 1
-                || creativeProbe.error() != null || creativeProbe.outsideEffect()) {
-            throw h.assertionException(
-                    "same-count creative consumed action with residual evidence must be a vanished red: "
-                            + creativeProbe);
+        SlabRigGameTestSeams.installPlacementProbe(
+                world, creative, creativeTarget, null, () -> {
+                    BlockState placed = world.getBlockState(creativeTarget);
+                    if (!placed.is(Blocks.STONE)) {
+                        throw h.assertionException(
+                                "premise: real creative proxy path must place stone before vanish");
+                    }
+                    creativePlaced[0] = true;
+                    world.setBlock(creativeTarget, Blocks.AIR.defaultBlockState(), 2);
+                    SlabAnchorAttachment.writePlacementDy(world, creativeTarget, -0.5d);
+                });
+        try {
+            if (tryExec(creativeSource, "slabrig cases " + page + " force") != 1
+                    || !creativePlaced[0]) {
+                throw h.assertionException(
+                        "creative vanished case must execute through the real SlabRig page");
+            }
+            SlabRigGameTestSeams.PlacementProbe creativeProbe =
+                    SlabRigGameTestSeams.takePlacementProbe(
+                            world, creative, creativeTarget);
+            JsonObject creativeRow = caseRow(h,
+                    SlabRigCommand.trackedCaseManifestJsonForTests(creativeSource),
+                    definition.id());
+            if (!"EXECUTED".equals(creativeRow.get("attemptStatus").getAsString())
+                    || !"PLACED_THEN_VANISHED".equals(
+                    creativeRow.get("outcome").getAsString())
+                    || !creativeRow.get("interactionConsumesAction").getAsBoolean()
+                    || creativeRow.get("persistentSubjectPresent").getAsBoolean()
+                    || !"minecraft:stone".equals(
+                    creativeRow.get("stackItemBefore").getAsString())
+                    || !"minecraft:stone".equals(
+                    creativeRow.get("stackItemAfter").getAsString())
+                    || creativeRow.get("stackBefore").getAsInt() != 1
+                    || creativeRow.get("stackAfter").getAsInt() != 1
+                    || creativeRow.getAsJsonArray("actualChanges").size() < 1
+                    || creativeRow.getAsJsonArray("actualChanges").size()
+                    != creativeProbe.observedChangeCount()
+                    || !creativeRow.get("interactionResult").getAsString()
+                    .equals(creativeProbe.interactionResult())
+                    || !creativeProbe.interactionConsumesAction()
+                    || creativeProbe.persistentSubjectPresent()
+                    || !"minecraft:stone".equals(creativeProbe.stackItemBefore())
+                    || !"minecraft:stone".equals(creativeProbe.stackItemAfter())
+                    || creativeProbe.stackBefore() != 1 || creativeProbe.stackAfter() != 1
+                    || creativeProbe.observedChangeCount() < 1
+                    || creativeProbe.error() != null || creativeProbe.outsideEffect()) {
+                throw h.assertionException(
+                        "real creative manifest must report consumed residual evidence as vanished: "
+                                + creativeRow + " attempt=" + creativeProbe);
+            }
+            exec(h, creativeSource, "slabrig clear");
+            if (!"none".equals(SlabRigCommand.trackedManifestStatus(creativeSource))
+                    || !world.getBlockState(creativeSupport).isAir()
+                    || !world.getBlockState(creativeTarget).isAir()
+                    || !Double.isNaN(
+                    SlabAnchorAttachment.storedPlacementDy(world, creativeTarget))) {
+                throw h.assertionException(
+                        "real creative page clear must remove structure, subject, and store evidence");
+            }
+        } finally {
+            SlabRigGameTestSeams.clearPostUseHook(
+                    world, creative, creativeTarget);
         }
-        if (!world.getBlockState(survivalTarget).isAir()
-                || !world.getBlockState(creativeTarget).isAir()
-                || !Double.isNaN(SlabAnchorAttachment.storedPlacementDy(world, creativeTarget))) {
-            throw h.assertionException("placement probe must exact-clean its subject/store evidence");
-        }
-        world.setBlock(survivalSupport, Blocks.AIR.defaultBlockState(), 3);
-        world.setBlock(creativeSupport, Blocks.AIR.defaultBlockState(), 3);
         h.succeed();
     }
 
@@ -1137,6 +1234,23 @@ public final class SlabRigCommandSmokeTest {
             }
         }
         throw h.assertionException("page manifest missing expected case item " + itemId);
+    }
+
+    private static JsonObject caseRow(GameTestHelper h, String json, String caseId) {
+        try {
+            JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+            for (JsonElement element : root.getAsJsonArray("cases")) {
+                JsonObject row = element.getAsJsonObject();
+                if (caseId.equals(row.get("caseId").getAsString())) {
+                    return row;
+                }
+            }
+        } catch (RuntimeException exception) {
+            throw h.assertionException(
+                    "invalid case manifest while finding " + caseId + ": "
+                            + exception.getMessage());
+        }
+        throw h.assertionException("page manifest missing expected case " + caseId);
     }
 
     private static void assertTrackedRigInsideStructure(GameTestHelper h, CommandSourceStack source) {

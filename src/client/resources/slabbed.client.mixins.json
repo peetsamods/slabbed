@@ -3,17 +3,22 @@
   "package": "com.slabbed.mixin.client",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "BedBlockClientHeadPlacementMixin",
     "BlockEntityOffsetMixin",
     "BlockModelDyTranslateMixin",
     "CarpetDyShapeMixin",
+    "ClientLevelBlockChangedAckMixin",
     "ClientLevelBlockChangeRemeshMixin",
-    "ClientLevelLevelExtractorAccessor",
+    "ClientLevelLevelRendererAccessor",
     "GameRendererCrosshairRetargetMixin",
-    "ItemFrameRenderOffsetMixin",
-    "LevelExtractorImportantDirtyAccessor",
+    "ItemFrameDrawnFaceRenderMixin",
+    "IssueReportClickMixin",
+    "PaintingDrawnFaceRenderMixin",
+    "LevelEventParticleMixin",
+    "LevelRendererImportantDirtyAccessor",
     "LocalPlayerPickOffsetRaycastMixin",
     "MinecartRenderOffsetMixin",
-    "TargetDyHudMixin"
+    "MultiPlayerGameModePredictionSequenceMixin"
   ],
   "injectors": {
     "defaultRequire": 1

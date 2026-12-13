@@ -1,7 +1,10 @@
 package com.slabbed.anchor;
 
 import java.util.function.Predicate;
-import java.util.function.ToDoubleFunction;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -15,6 +18,7 @@ import net.fabricmc.fabric.api.attachment.v1.AttachmentSyncPredicate;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.FlowerPotBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.CarpetBlock;
@@ -22,6 +26,10 @@ import net.minecraft.world.level.block.MossyCarpetBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.core.Direction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -72,13 +80,18 @@ public final class SlabAnchorAttachment {
     public static Predicate<BlockPos> clientCompoundVisibleSideDoubleSlabLookup = null;
     public static Predicate<BlockPos> clientCompoundVisibleOwnerTopSlabLookup = null;
 
-    /**
-     * FROZEN-DY (LAW.md restoration, Step 0): client-side mirror for the placement-height value store,
-     * matching the {@code clientAnchorLookup} pattern for chunk render paths that get a non-{@link Level}
-     * view. Returns {@link Double#NaN} when no height was stored at {@code pos}. Set by the client
-     * entrypoint; null on a dedicated server.
-     */
-    public static ToDoubleFunction<BlockPos> clientPlacementDyLookup = null;
+    @FunctionalInterface
+    public interface ClientPlacementDyFactLookup {
+        PlacementDyFact lookup(BlockGetter view, BlockPos pos);
+    }
+
+    /** Overlay-aware client lookup used by every client frozen-dy consumer. */
+    public static ClientPlacementDyFactLookup clientEffectivePlacementDyLookup = null;
+    /** Non-overlaying client backing lookup used by CAS and effective-read fallback. */
+    public static ClientPlacementDyFactLookup clientBackingPlacementDyLookup = null;
+
+    private static long c3NextPublicationProbeToken = 1L;
+    private static final Map<Long, Map<Long, Integer>> C3_PUBLICATION_PROBES = new HashMap<>();
 
     private static final Identifier ANCHOR_ID = Identifier.fromNamespaceAndPath(Slabbed.MOD_ID, "slab_anchors");
     private static final Identifier FROZEN_FLAT_ID = Identifier.fromNamespaceAndPath(Slabbed.MOD_ID, "frozen_flat");
@@ -116,27 +129,8 @@ public final class SlabAnchorAttachment {
      * Packet codec for client sync. {@link AttachmentSyncPredicate#all()} is used at
      * registration so anchors travel with the chunk packet automatically.
      */
-    private static final StreamCodec<RegistryFriendlyByteBuf, LongOpenHashSet> PACKET_CODEC = StreamCodec.of(
-            (buf, set) -> {
-                long[] arr = new long[set.size()];
-            int arrIndex = 0;
-            for (var arrIterator = set.iterator(); arrIterator.hasNext();) {
-                arr[arrIndex++] = arrIterator.nextLong();
-            }
-                buf.writeVarInt(arr.length);
-                for (long v : arr) {
-                    buf.writeLong(v);
-                }
-            },
-            buf -> {
-                int n = buf.readVarInt();
-                LongOpenHashSet s = new LongOpenHashSet(n);
-                for (int i = 0; i < n; i++) {
-                    s.add(buf.readLong());
-                }
-                return s;
-            }
-    );
+    private static final StreamCodec<RegistryFriendlyByteBuf, LongOpenHashSet> PACKET_CODEC =
+            ChunkPositionSetPacketCodec.INSTANCE;
 
     public static final AttachmentType<LongOpenHashSet> ANCHOR_TYPE =
             AttachmentRegistry.<LongOpenHashSet>create(ANCHOR_ID, builder -> builder
@@ -204,6 +198,33 @@ public final class SlabAnchorAttachment {
     private record DyEntry(long pos, double dy) {
     }
 
+    /** Presence and raw bits are one indivisible C3 authority fact. */
+    public record PlacementDyFact(boolean present, long rawBits) {
+        /**
+         * PERF (render-path fix-round F1): {@code absent()} is the answer for every cell in ordinary
+         * terrain, and the chunk mesher asks it ~13x per non-air block per section compile. A fresh
+         * record per ask was pure garbage on the mesh worker threads. The value is a constant, the
+         * record is immutable, and its {@code equals} is value-based, so one shared instance is
+         * indistinguishable from a fresh one at every call site.
+         */
+        private static final PlacementDyFact ABSENT = new PlacementDyFact(false, 0L);
+
+        public static PlacementDyFact absent() {
+            return ABSENT;
+        }
+
+        public static PlacementDyFact present(double value) {
+            if (!Double.isFinite(value)) {
+                throw new IllegalArgumentException("placement dy must be finite");
+            }
+            return new PlacementDyFact(true, Double.doubleToRawLongBits(value));
+        }
+
+        public double valueOrNaN() {
+            return present ? Double.longBitsToDouble(rawBits) : Double.NaN;
+        }
+    }
+
     private static final Codec<DyEntry> DY_ENTRY_CODEC = RecordCodecBuilder.create(inst -> inst.group(
             Codec.LONG.fieldOf("p").forGetter(DyEntry::pos),
             Codec.DOUBLE.fieldOf("d").forGetter(DyEntry::dy)
@@ -232,26 +253,16 @@ public final class SlabAnchorAttachment {
             }
     );
 
+    /**
+     * Compact section-grouped sync codec (GH #36's unfixed half — the naive sixteen-bytes-per-entry
+     * form died at ~2,030 stored placements against Fabric's 32,502-byte attachment ceiling; a 16x16
+     * footprint with eight placement layers is 2,048). Same treatment {@code frozen_flat} already
+     * received, extended to a map via a bit-exact value palette. Decodes the old count-plus-pairs
+     * wire format for mixed-version transition. Capacity is pinned by
+     * {@code PlacementDyAttachmentCapacityTest}.
+     */
     private static final StreamCodec<RegistryFriendlyByteBuf, Long2DoubleOpenHashMap> DY_MAP_PACKET_CODEC =
-            StreamCodec.of(
-                    (buf, map) -> {
-                        buf.writeVarInt(map.size());
-                        for (var e : map.long2DoubleEntrySet()) {
-                            buf.writeLong(e.getLongKey());
-                            buf.writeDouble(e.getDoubleValue());
-                        }
-                    },
-                    buf -> {
-                        int n = buf.readVarInt();
-                        Long2DoubleOpenHashMap m = newDyMap();
-                        for (int i = 0; i < n; i++) {
-                            long k = buf.readLong();
-                            double v = buf.readDouble();
-                            m.put(k, v);
-                        }
-                        return m;
-                    }
-            );
+            ChunkPositionDyMapPacketCodec.INSTANCE;
 
     public static final AttachmentType<Long2DoubleOpenHashMap> PLACEMENT_DY_TYPE =
             AttachmentRegistry.<Long2DoubleOpenHashMap>create(PLACEMENT_DY_ID, builder -> builder
@@ -266,11 +277,23 @@ public final class SlabAnchorAttachment {
      * <p><b>Default ON as of C1</b> (design ruling D5 — {@code docs/design/GOES-UNIFIED-LANDING-RULE.md}
      * §4.4 row C1 and §8). The system property still forces it either way:
      * {@code -Dslabbed.frozenDy=false} is the escape hatch. Legacy worlds carry no stored value for
-     * blocks placed before the flip; those cells read {@link Double#NaN} and fall through to the live
-     * lanes forever — there is no retro-migration (design D5).
+     * blocks placed before the flip; those cells resolve to stable flat {@code 0.0} with no recovery
+     * from live neighbour geometry — there is no retro-migration (design D5).
      */
+    /**
+     * The SHIPPED default of {@link #FROZEN_DY_ENABLED}, as a value a test can read.
+     *
+     * <p>Both automated venues force {@code slabbed.frozenDy} explicitly (build.gradle: {@code =false}
+     * for gameTest, {@code =true} for clientGameTest), so no row can observe the property-absent
+     * default by reading the field — {@code LandingRuleLawTest#shippedFrozenDyDefaultIsOn} previously
+     * re-implemented the initializer expression instead, which made it unconditionally true and unable
+     * to fail for any edit here. Naming the literal gives that row something real to assert against
+     * while the venues keep forcing the property.
+     */
+    public static final String FROZEN_DY_SHIPPED_DEFAULT = "true";
+
     public static boolean FROZEN_DY_ENABLED =
-            Boolean.parseBoolean(System.getProperty("slabbed.frozenDy", "true"));
+            Boolean.parseBoolean(System.getProperty("slabbed.frozenDy", FROZEN_DY_SHIPPED_DEFAULT));
 
     /**
      * Records the height this placement landed at, so every later read returns it verbatim. Server-side
@@ -309,61 +332,130 @@ public final class SlabAnchorAttachment {
         writePlacementDyInternal(world, pos, dy);
     }
 
-    /**
-     * Client mirror (design §3 / R2): writes the resolver's client-PREDICTED landing height so the
-     * placed block renders at the aimed depth before the server's authoritative value syncs back and
-     * replaces it. Client-side only; no-op on server.
-     */
-    public static void writeClientPredictedPlacementDy(Level world, BlockPos pos, double dy) {
-        if (world == null || !world.isClientSide() || pos == null || Double.isNaN(dy)) {
-            return;
+    /** Writes a server-authoritative C3 batch with at most one attachment publication per chunk. */
+    public static int writePlacementDyBatch(Level world, Map<BlockPos, Long> rawBitsByPos) {
+        if (world == null || world.isClientSide() || rawBitsByPos == null || rawBitsByPos.isEmpty()) {
+            return 0;
         }
-        writePlacementDyInternal(world, pos, dy);
+        LinkedHashMap<BlockPos, PlacementDyFact> facts = new LinkedHashMap<>();
+        for (Map.Entry<BlockPos, Long> entry : rawBitsByPos.entrySet()) {
+            double value = Double.longBitsToDouble(entry.getValue());
+            if (!Double.isFinite(value)) {
+                throw new IllegalArgumentException("non-finite placement dy batch value");
+            }
+            facts.put(entry.getKey().immutable(), new PlacementDyFact(true, entry.getValue()));
+        }
+        return writePlacementDyFactsInternal(world, facts);
     }
 
-    /**
-     * Rollback of a client-PREDICTED entry (design §3 / review §5): when the server refuses a placement
-     * the client map is unchanged (no sync packet), so the predicted entry would ghost. Mirror vanilla's
-     * block-correction and drop it. Client-side only.
-     *
-     * <p><b>DEFERRED-to-C3 — NO CALLERS YET (fix-round MAJOR-1, disclosed).</b> The refusal is only
-     * observable client-side at the block-correction packet ({@code ClientPacketListener.handleBlockUpdate}
-     * reverting the predicted state), which needs a new client-only mixin that this server-only gametest
-     * harness cannot exercise — C3 (the capture-relocation commit, which owns the client mirror work)
-     * wires it. A useOn/place-RETURN hook CANNOT stand in: the predicted entry is only written when the
-     * client place SUCCEEDED ({@code consumesAction}), so at RETURN-with-refusal there is no entry to
-     * roll back. Interim behaviour: a ghost predicted entry is replaced by the next full-map chunk
-     * attachment sync (the PLACEMENT_DY packet codec ships the whole map), so the mis-render self-heals
-     * on the next sync rather than persisting indefinitely.
-     */
-    public static void rollbackClientPredictedPlacementDy(Level world, BlockPos pos) {
-        if (world == null || !world.isClientSide() || pos == null) {
-            return;
+    /** Applies only validated author-only correction facts on a client. Prediction never calls this. */
+    public static int applyClientAuthoritativePlacementDy(
+            Level world,
+            Map<BlockPos, PlacementDyFact> facts
+    ) {
+        if (world == null || !world.isClientSide() || facts == null || facts.isEmpty()) {
+            return 0;
         }
-        LevelChunk chunk = world.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
-        if (chunk == null) {
-            return;
-        }
-        Long2DoubleOpenHashMap existing = chunk.getAttached(PLACEMENT_DY_TYPE);
-        if (existing == null || !existing.containsKey(pos.asLong())) {
-            return;
-        }
-        Long2DoubleOpenHashMap map = new Long2DoubleOpenHashMap(existing);
-        map.defaultReturnValue(Double.NaN);
-        map.remove(pos.asLong());
-        chunk.setAttached(PLACEMENT_DY_TYPE, map);
+        return writePlacementDyFactsInternal(world, facts);
     }
 
     private static void writePlacementDyInternal(Level world, BlockPos pos, double dy) {
-        LevelChunk chunk = world.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
-        if (chunk == null) {
+        writePlacementDyFactsInternal(world, Map.of(pos.immutable(), PlacementDyFact.present(dy)));
+    }
+
+    private static int writePlacementDyFactsInternal(Level world, Map<BlockPos, PlacementDyFact> facts) {
+        IdentityHashMap<LevelChunk, Long2DoubleOpenHashMap> copies = new IdentityHashMap<>();
+        IdentityHashMap<LevelChunk, Boolean> changedChunks = new IdentityHashMap<>();
+        int writes = 0;
+        for (Map.Entry<BlockPos, PlacementDyFact> entry : facts.entrySet()) {
+            BlockPos pos = entry.getKey();
+            PlacementDyFact desired = entry.getValue();
+            if (pos == null || desired == null) {
+                continue;
+            }
+            LevelChunk chunk = world.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk == null) {
+                continue;
+            }
+            Long2DoubleOpenHashMap map = copies.computeIfAbsent(chunk, ignored -> {
+                Long2DoubleOpenHashMap existing = chunk.getAttached(PLACEMENT_DY_TYPE);
+                Long2DoubleOpenHashMap copy = existing == null
+                        ? newDyMap()
+                        : new Long2DoubleOpenHashMap(existing);
+                copy.defaultReturnValue(Double.NaN);
+                return copy;
+            });
+            long key = pos.asLong();
+            PlacementDyFact current = map.containsKey(key)
+                    ? new PlacementDyFact(true, Double.doubleToRawLongBits(map.get(key)))
+                    : PlacementDyFact.absent();
+            if (current.equals(desired)) {
+                continue;
+            }
+            if (desired.present()) {
+                double value = Double.longBitsToDouble(desired.rawBits());
+                if (!Double.isFinite(value)) {
+                    throw new IllegalArgumentException("non-finite authoritative placement dy");
+                }
+                map.put(key, value);
+            } else {
+                map.remove(key);
+            }
+            changedChunks.put(chunk, Boolean.TRUE);
+            writes++;
+        }
+        for (LevelChunk chunk : changedChunks.keySet()) {
+            chunk.setAttached(PLACEMENT_DY_TYPE, copies.get(chunk));
+            recordC3PublicationForTests(chunk);
+        }
+        return writes;
+    }
+
+    public static synchronized long beginC3PublicationProbeForTests(BlockPos... cells) {
+        Map<Long, Integer> publicationsByChunk = new HashMap<>();
+        if (cells != null) {
+            for (BlockPos cell : cells) {
+                if (cell != null) {
+                    publicationsByChunk.put(
+                            net.minecraft.world.level.ChunkPos.pack(cell.getX() >> 4, cell.getZ() >> 4), 0);
+                }
+            }
+        }
+        if (publicationsByChunk.isEmpty()) {
+            throw new IllegalArgumentException("C3 publication probe requires at least one cell");
+        }
+        long token = c3NextPublicationProbeToken++;
+        C3_PUBLICATION_PROBES.put(token, publicationsByChunk);
+        return token;
+    }
+
+    public static synchronized int c3PublicationCountForTests(long token) {
+        Map<Long, Integer> publicationsByChunk = C3_PUBLICATION_PROBES.get(token);
+        return publicationsByChunk == null
+                ? 0
+                : publicationsByChunk.values().stream().mapToInt(Integer::intValue).sum();
+    }
+
+    public static synchronized int c3PublicationCountForTests(long token, int chunkX, int chunkZ) {
+        Map<Long, Integer> publicationsByChunk = C3_PUBLICATION_PROBES.get(token);
+        return publicationsByChunk == null ? 0 : publicationsByChunk.getOrDefault(
+                net.minecraft.world.level.ChunkPos.pack(chunkX, chunkZ), 0);
+    }
+
+    public static synchronized void stopC3PublicationProbeForTests(long token) {
+        C3_PUBLICATION_PROBES.remove(token);
+    }
+
+    private static synchronized void recordC3PublicationForTests(LevelChunk chunk) {
+        if (C3_PUBLICATION_PROBES.isEmpty()) {
             return;
         }
-        Long2DoubleOpenHashMap existing = chunk.getAttached(PLACEMENT_DY_TYPE);
-        Long2DoubleOpenHashMap map = existing == null ? newDyMap() : new Long2DoubleOpenHashMap(existing);
-        map.defaultReturnValue(Double.NaN);
-        map.put(pos.asLong(), dy);
-        chunk.setAttached(PLACEMENT_DY_TYPE, map);
+        long key = chunk.getPos().pack();
+        for (Map<Long, Integer> publicationsByChunk : C3_PUBLICATION_PROBES.values()) {
+            if (publicationsByChunk.containsKey(key)) {
+                publicationsByChunk.merge(key, 1, Integer::sum);
+            }
+        }
     }
 
     /**
@@ -387,7 +479,7 @@ public final class SlabAnchorAttachment {
         if (world == null || base == null || fromK > maxK) {
             return false;
         }
-        if (world instanceof Level w) {
+        if (world instanceof Level w && !w.isClientSide()) {
             LevelChunk chunk = w.getChunk(base.getX() >> 4, base.getZ() >> 4);
             if (chunk == null) {
                 return false;
@@ -418,16 +510,37 @@ public final class SlabAnchorAttachment {
         if (pos == null) {
             return Double.NaN;
         }
+        boolean clientView = !(world instanceof Level) || ((Level) world).isClientSide();
+        if (clientView && clientEffectivePlacementDyLookup != null) {
+            PlacementDyFact effective = clientEffectivePlacementDyLookup.lookup(world, pos);
+            if (effective != null) {
+                return effective.valueOrNaN();
+            }
+        }
+        return rawPlacementDyFact(world, pos).valueOrNaN();
+    }
+
+    /** Direct authoritative backing read. This never invokes the overlay/effective lookup. */
+    public static PlacementDyFact rawPlacementDyFact(BlockGetter world, BlockPos pos) {
+        if (pos == null) {
+            return PlacementDyFact.absent();
+        }
         if (!(world instanceof Level w)) {
-            return clientPlacementDyLookup != null ? clientPlacementDyLookup.applyAsDouble(pos) : Double.NaN;
+            if (clientBackingPlacementDyLookup != null) {
+                PlacementDyFact fact = clientBackingPlacementDyLookup.lookup(world, pos);
+                return fact == null ? PlacementDyFact.absent() : fact;
+            }
+            return PlacementDyFact.absent();
         }
         LevelChunk chunk = w.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
         if (chunk == null) {
-            return Double.NaN;
+            return PlacementDyFact.absent();
         }
         Long2DoubleOpenHashMap map = chunk.getAttached(PLACEMENT_DY_TYPE);
         long key = pos.asLong();
-        return (map != null && map.containsKey(key)) ? map.get(key) : Double.NaN;
+        return (map != null && map.containsKey(key))
+                ? new PlacementDyFact(true, Double.doubleToRawLongBits(map.get(key)))
+                : PlacementDyFact.absent();
     }
 
     /**
@@ -472,7 +585,7 @@ public final class SlabAnchorAttachment {
 
     /**
      * FREEZE-ON-PLACE: locks a piece's height at the moment it is placed so it NEVER autonomously
-     * moves afterwards. the maintainer's law — "a placed block must stay in that spot and not autonomously
+     * moves afterwards. LAW 1 (the placement law) — "a placed block must stay in that spot and not autonomously
      * pop." Server-side only; called from {@code BlockOnPlacedAnchorMixin} (Block#setPlacedBy).
      *
      * <p>If the piece is placed LOWERED (dy &lt; 0) it records an anchor (read as the lowered dy by
@@ -485,7 +598,7 @@ public final class SlabAnchorAttachment {
      * stays fully geometric.
      */
     /**
-     * WYSIWYG click follow (the maintainer's law): set by the placement-intent mixin when the player places a
+     * WYSIWYG click follow (LAW 1 (the placement law)): set by the placement-intent mixin when the player places a
      * SLAB by clicking a lowered block/slab face whose visible surface should own the new slab height.
      * The placement must then land on that lowered surface (where the crosshair clicked) instead of
      * freezing flat at grid height or merging into the underside. Stores the predicted placement cell;
@@ -538,16 +651,35 @@ public final class SlabAnchorAttachment {
         if (isAnchored(world, pos) || isFrozenFlat(world, pos)) {
             return;
         }
-        // WYSIWYG (the maintainer's law): a SLAB placed by clicking a lowered block's SIDE face must FOLLOW that
+        // WYSIWYG (LAW 1 (the placement law)): a SLAB placed by clicking a lowered block's SIDE face must FOLLOW that
         // lowered surface — it lands where the crosshair clicked, NOT frozen flat at grid height. Anchor it
         // lowered so it both lands correctly AND holds its position if the neighbour is later removed
         // (NEVER-POP-down preserved). This overrides the side-inherited freeze-flat rail below, which only
         // applies when the slab was placed on its OWN flush ground WITHOUT clicking the lowered block.
         if (state.getBlock() instanceof SlabBlock && consumeWysiwygFollowClickedLoweredFace(pos)) {
-            addAnchorUnchecked(world, pos);
+            // Seat clamp (maintainer ruling, 2026-09-02): the follow arms on the AIM, but the landing
+            // is clamped to the cell's real seat — a follow whose seat admits no lowering landed FLUSH
+            // and must take the FLAT stamp so the freeze verdict agrees with the flush fact the capture
+            // stores. Anchoring here regardless was the same two-writer disagreement inverted.
+            if (com.slabbed.placement.LandingResolver.realSeatAdmitsLowering(world, pos, state)) {
+                addAnchorUnchecked(world, pos);
+            } else {
+                addToAttachment(world, pos, FROZEN_FLAT_TYPE, "frozen_flat");
+            }
             return;
         }
-        double dy = SlabSupport.getYOffset(world, pos, state);
+        // The placement fact for THIS cell is published only after {@code BlockItem.place} returns, so
+        // at {@code setPlacedBy} the public read still answers with the stable-flat stand-in and every
+        // genuinely lowered placement would be classified as FLAT. Read the explicit placement-time
+        // height instead — the documented read-only reading for exactly this seam. Under frozen-OFF the
+        // two entries are the same code, so this is byte-identical there.
+        double dy = SlabSupport.getUnstoredYOffset(world, pos, state);
+        if (com.slabbed.placement.LandingResolver.keepGridHeight(world, world.getBlockState(pos.below()),
+                Direction.UP, pos, state)) {
+            dy = 0.0d;
+        } else {
+            dy = com.slabbed.placement.LandingResolver.potSeatAdjustedDy(world, pos, state, dy);
+        }
         if (dy < -1.0e-6) {
             // A placed SLAB that reads lowered ONLY because of a lowered SIDE neighbour (slab-lane
             // inheritance), with no genuine lowered support directly below it, must NOT snap down to
@@ -844,21 +976,74 @@ public final class SlabAnchorAttachment {
 
     /**
      * D1 port (donor: 1.21.11 {@code 78ec0ac4}, audit STATE_DEFENSE_DIVERGENCE_2026-07-07): true when
-     * an in-place block-KIND replacement should KEEP the height-lock — the new occupant is itself a
-     * lock-eligible block (grass_block → dirt, log → stripped, copper oxidation), so stripping the
-     * attachments would make the block un-lower/jitter with no player action. Air, fluids, and
-     * non-lock kinds (slabs — the donor's explicit ruling: a slab never inherits a full-block anchor)
-     * still clear. Mirrors 26.2's own freeze-flat structural gate (ordinary full block / lockable
-     * block entity) plus the connecting-structural family.
+     * an in-place block-KIND replacement should KEEP the height-lock — either both occupants belong
+     * to the flower-pot state family, or the new occupant is itself a lock-eligible block (grass_block
+     * → dirt, log → stripped, copper oxidation). Air, fluids, and other non-lock kinds still clear.
+     * Mirrors 26.2's own freeze-flat structural gate (ordinary full block / lockable block entity)
+     * plus the connecting-structural family.
      */
-    public static boolean replacementPreservesAnchor(BlockGetter world, BlockPos pos, BlockState newState) {
+    public static boolean replacementPreservesAnchor(
+            BlockGetter world,
+            BlockPos pos,
+            BlockState oldState,
+            BlockState newState
+    ) {
         if (newState == null || newState.isAir() || !newState.getFluidState().isEmpty()) {
             return false;
         }
-        return isOrdinaryFullBlockAnchorCandidate(world, pos, newState)
+        boolean flowerPotStateTransition = oldState != null
+                && oldState.getBlock() instanceof FlowerPotBlock
+                && newState.getBlock() instanceof FlowerPotBlock;
+        return flowerPotStateTransition
+                || isSameShapeTransform(oldState, newState)
+                || isOrdinaryFullBlockAnchorCandidate(world, pos, newState)
+                || isFullFootprintOccupant(newState)
                 || (newState.getBlock() instanceof EntityBlock
                         && !SlabSupport.isAlwaysCeilingHungDecoration(newState))
                 || isConnectingStructural(newState);
+    }
+
+    /** A kind-only transform keeps its canonical shape and placed height (LAW.md). */
+    public static boolean isSameShapeTransform(BlockState oldState, BlockState newState) {
+        if (oldState == null || newState == null || oldState.isAir() || newState.isAir()
+                || !newState.getFluidState().isEmpty() || oldState.is(newState.getBlock())) {
+            return false;
+        }
+        VoxelShape before = oldState.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+        VoxelShape after = newState.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+        if (before.isEmpty() || after.isEmpty()) {
+            before = oldState.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            after = newState.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            if (before.isEmpty() || after.isEmpty()) {
+                return false;
+            }
+        }
+        return !Shapes.joinIsNotEmpty(before, after, BooleanOp.NOT_SAME);
+    }
+
+    /** A same-position transform keeps the lock when the new occupant still fills the cell: at least {@value} tall. */
+    private static final double FULL_FOOTPRINT_MIN_HEIGHT = 15.0 / 16.0;
+
+    /**
+     * The transformed block still occupies the whole footprint of its cell — the hoe's farmland and the
+     * shovel's dirt path (both 15/16 tall) as much as a full cube. LAW 1: the block a player placed is
+     * still there, transformed in place, so its height stays (maintainer ruling, 2026-09-03). Judged on
+     * the state's own context-free collision shape so that the lowered-shape mixins cannot feed the
+     * shifted geometry back into this decision; slabs, carpets, plates and other partial occupants fail
+     * the height or footprint test and still clear.
+     */
+    public static boolean isFullFootprintOccupant(BlockState state) {
+        if (state == null || state.isAir() || !state.getFluidState().isEmpty()) {
+            return false;
+        }
+        VoxelShape shape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+        if (shape.isEmpty()) {
+            return false;
+        }
+        return shape.min(Direction.Axis.X) <= 0.0 && shape.max(Direction.Axis.X) >= 1.0
+                && shape.min(Direction.Axis.Z) <= 0.0 && shape.max(Direction.Axis.Z) >= 1.0
+                && shape.min(Direction.Axis.Y) <= 0.0
+                && shape.max(Direction.Axis.Y) >= FULL_FOOTPRINT_MIN_HEIGHT;
     }
 
     /** Fence / wall / pane / gate — connecting blocks that must be height-locked like solids
@@ -874,42 +1059,85 @@ public final class SlabAnchorAttachment {
     /**
      * Clears any anchor at {@code pos}. Server-side only.
      */
+    public static void clearFactForDepartedOccupant(
+            Level world, LevelChunk chunk, BlockPos pos,
+            BlockState oldState, BlockState newState, boolean movedByPiston) {
+        if (world == null || world.isClientSide() || pos == null
+                || !hasStoredAttachmentEvidence(chunk, pos.asLong())) {
+            return;
+        }
+        // The piston's stand-in is not an occupant, it is the animation of one. A cell handed TO the
+        // stand-in OUTSIDE a piston carry is the piston's own base cell mid-animation and keeps its
+        // height; a destination the carry itself writes (moved bit set) is a real departure and must
+        // clear, or a flat block pushed into a formerly-lowered cell would inherit that cell's height
+        // (maintainer ruling, 2026-09-06). Keyed on the block's IDENTITY plus the moved bit, never on
+        // a whole flag value, so a vanilla flag reshuffle cannot silently disarm it.
+        if (newState.is(Blocks.MOVING_PISTON) && !movedByPiston) {
+            return;
+        }
+        // Handing the cell BACK from the stand-in to a real occupant keeps: the height stored here was
+        // written FOR the arriving block. Handing off to AIR is a real departure and still clears —
+        // that is the interrupted source piston, which lands air in its own cell. Do not narrow this
+        // to one of the two moved branches: the two landing paths arrive differently — the ticked
+        // landing carries the moved-by-piston bit and the interrupt landing is an ordinary update,
+        // where a full cube would survive the allowance below but a slab or carpet would not — and
+        // both are exercised by the piston transfer rows.
+        if (oldState.is(Blocks.MOVING_PISTON) && !newState.isAir()) {
+            return;
+        }
+        // D1 port (donor: 1.21.11 78ec0ac4): only clear the height-lock when the block genuinely
+        // LEAVES this cell. An in-place block-KIND transform to another lock-eligible block
+        // (grass_block -> dirt from a random tick, log -> stripped_log, copper oxidation) keeps the
+        // lock so the block does not un-lower / jitter with no player action (the state-change jitter
+        // defense the port was missing — audit D1). A real break (-> air / fluid) or a replacement
+        // with a non-lock block still clears it.
+        if (!movedByPiston && replacementPreservesAnchor(world, pos, oldState, newState)) {
+            return;
+        }
+        removeAnchor(world, chunk, pos);
+    }
+
     public static void removeAnchor(Level world, BlockPos pos) {
-        boolean removed = removeFromAttachment(world, pos, ANCHOR_TYPE, "anchor");
-        // Freeze-on-place flat marker clears when the piece itself is broken/replaced
-        // (onStateReplaced calls removeAnchor for every removal), so a fresh placement in
-        // the same spot re-evaluates from scratch.
-        removeFromAttachment(world, pos, FROZEN_FLAT_TYPE, "frozen_flat");
+        if (world == null || world.isClientSide() || pos == null) {
+            return;
+        }
+        removeAnchor(world, world.getChunk(pos.getX() >> 4, pos.getZ() >> 4), pos);
+    }
+
+    public static void removeAnchor(Level world, LevelChunk chunk, BlockPos pos) {
+        if (world == null || world.isClientSide() || chunk == null || pos == null) {
+            return;
+        }
+        removeFromAttachment(world, chunk, pos, ANCHOR_TYPE, "anchor");
+        // Freeze-on-place flat marker clears when the piece itself is broken/replaced, so a fresh
+        // placement in the same spot re-evaluates from scratch.
+        removeFromAttachment(world, chunk, pos, FROZEN_FLAT_TYPE, "frozen_flat");
         // 26.1.2 port: diagnostic side effect deferred until core compile is restored.
         // Beta4 sidecar travels with the ordinary anchor: when the compound block
         // itself is broken/replaced, clear the authored compound truth too.
-        removeFromAttachment(world, pos, COMPOUND_FULL_BLOCK_ANCHOR_TYPE, "compound_full_block_anchor");
-        removeFromAttachment(world, pos, COMPOUND_VISIBLE_SIDE_LOWER_SLAB_TYPE,
+        removeFromAttachment(world, chunk, pos, COMPOUND_FULL_BLOCK_ANCHOR_TYPE,
+                "compound_full_block_anchor");
+        removeFromAttachment(world, chunk, pos, COMPOUND_VISIBLE_SIDE_LOWER_SLAB_TYPE,
                 "compound_visible_side_lower_slab");
-        removeFromAttachment(world, pos, COMPOUND_VISIBLE_SIDE_UPPER_SLAB_TYPE,
+        removeFromAttachment(world, chunk, pos, COMPOUND_VISIBLE_SIDE_UPPER_SLAB_TYPE,
                 "compound_visible_side_upper_slab");
-        removeFromAttachment(world, pos, COMPOUND_VISIBLE_SIDE_DOUBLE_SLAB_TYPE,
+        removeFromAttachment(world, chunk, pos, COMPOUND_VISIBLE_SIDE_DOUBLE_SLAB_TYPE,
                 "compound_visible_side_double_slab");
-        removeFromAttachment(world, pos, COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE,
+        removeFromAttachment(world, chunk, pos, COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE,
                 "compound_visible_owner_top_slab");
         // F2 (haunted-cells audit, STATE_DEFENSE_DIVERGENCE_2026-07-07): the carrier marker must die
         // with its slab like every other attachment — it was the ONE type this method didn't clear
         // (and removePersistentLoweredSlabCarrier had zero callers), so markers outlived break/replace
         // cycles and re-lowered fresh slabs placed at old lane positions forever.
-        removeFromAttachment(world, pos, LOWERED_SLAB_CARRIER_TYPE, "lowered_slab_carrier");
+        removeFromAttachment(world, chunk, pos, LOWERED_SLAB_CARRIER_TYPE, "lowered_slab_carrier");
         // FROZEN-DY (Step 0): the stored placement height dies with the block, so a fresh placement in
         // the same cell captures its own aim from scratch.
-        if (world != null && !world.isClientSide()) {
-            LevelChunk dyChunk = world.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
-            if (dyChunk != null) {
-                Long2DoubleOpenHashMap dyMap = dyChunk.getAttached(PLACEMENT_DY_TYPE);
-                if (dyMap != null && dyMap.containsKey(pos.asLong())) {
-                    Long2DoubleOpenHashMap copy = new Long2DoubleOpenHashMap(dyMap);
-                    copy.defaultReturnValue(Double.NaN);
-                    copy.remove(pos.asLong());
-                    dyChunk.setAttached(PLACEMENT_DY_TYPE, copy);
-                }
-            }
+        Long2DoubleOpenHashMap dyMap = chunk.getAttached(PLACEMENT_DY_TYPE);
+        if (dyMap != null && dyMap.containsKey(pos.asLong())) {
+            Long2DoubleOpenHashMap copy = new Long2DoubleOpenHashMap(dyMap);
+            copy.defaultReturnValue(Double.NaN);
+            copy.remove(pos.asLong());
+            chunk.setAttached(PLACEMENT_DY_TYPE, copy);
         }
     }
 
@@ -926,8 +1154,17 @@ public final class SlabAnchorAttachment {
             throw new IllegalStateException(
                     "refusing raw attachment probe for unloaded chunk at " + pos.toShortString());
         }
-        long key = pos.asLong();
+        return hasStoredAttachmentEvidence(chunk, pos.asLong());
+    }
+
+    public static boolean hasStoredAttachmentEvidence(LevelChunk chunk, long key) {
+        if (chunk == null) {
+            return false;
+        }
         Long2DoubleOpenHashMap dyMap = chunk.getAttached(PLACEMENT_DY_TYPE);
+        if (dyMap != null && dyMap.containsKey(key)) {
+            return true;
+        }
         return contains(chunk.getAttached(ANCHOR_TYPE), key)
                 || contains(chunk.getAttached(FROZEN_FLAT_TYPE), key)
                 || contains(chunk.getAttached(COMPOUND_FULL_BLOCK_ANCHOR_TYPE), key)
@@ -935,8 +1172,7 @@ public final class SlabAnchorAttachment {
                 || contains(chunk.getAttached(COMPOUND_VISIBLE_SIDE_UPPER_SLAB_TYPE), key)
                 || contains(chunk.getAttached(COMPOUND_VISIBLE_SIDE_DOUBLE_SLAB_TYPE), key)
                 || contains(chunk.getAttached(COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE), key)
-                || contains(chunk.getAttached(LOWERED_SLAB_CARRIER_TYPE), key)
-                || dyMap != null && dyMap.containsKey(key);
+                || contains(chunk.getAttached(LOWERED_SLAB_CARRIER_TYPE), key);
     }
 
     private static boolean contains(LongOpenHashSet set, long key) {
@@ -956,7 +1192,20 @@ public final class SlabAnchorAttachment {
         if (world == null || world.isClientSide()) {
             return false;
         }
-        LevelChunk chunk = world.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
+        return removeFromAttachment(
+                world, world.getChunk(pos.getX() >> 4, pos.getZ() >> 4), pos, type, label);
+    }
+
+    private static boolean removeFromAttachment(
+            Level world,
+            LevelChunk chunk,
+            BlockPos pos,
+            AttachmentType<LongOpenHashSet> type,
+            String label
+    ) {
+        if (world == null || world.isClientSide()) {
+            return false;
+        }
         if (chunk == null) {
             return false;
         }
@@ -1606,12 +1855,19 @@ public final class SlabAnchorAttachment {
             BlockPos pos,
             BlockState state
     ) {
+        // SUBJECT reading (same seam as freezeLoweredOnPlace): both callers of this qualifier judge the
+        // cell being placed RIGHT NOW — the placement-time write belt and the place-RETURN candidate
+        // gate — and that cell's fact publishes only after {@code BlockItem.place} returns. The public
+        // read would answer with the stable-flat stand-in and disqualify every genuine -0.5 landing, so
+        // the subject term takes the explicit placement-time reading. The SUPPORT term below stays on
+        // the public read: it is a different cell whose fact already exists, or fact-less scenery that
+        // must keep reading exactly as it is drawn.
         if (world == null || pos == null || state == null
                 || !(state.getBlock() instanceof SlabBlock)
                 || !state.hasProperty(SlabBlock.TYPE)
                 || state.getValue(SlabBlock.TYPE) != SlabType.BOTTOM
                 || !state.getFluidState().isEmpty()
-                || SlabSupport.getYOffset(world, pos, state) != -0.5) {
+                || SlabSupport.getUnstoredYOffset(world, pos, state) != -0.5) {
             return false;
         }
         BlockPos belowPos = pos.below();

@@ -1,11 +1,12 @@
 package com.slabbed.client.model;
 
 import com.slabbed.Slabbed;
-import com.slabbed.client.ClientDy;
 import com.slabbed.util.SlabEnsembleCoherence;
-import com.slabbed.util.SlabModelStaleSentinel;
+import com.slabbed.util.SlabbedDiagnosticsBridge;
 import com.slabbed.util.SlabSupport;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadTransform;
 import net.fabricmc.fabric.api.client.renderer.v1.model.FabricBlockStateModel;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
@@ -14,10 +15,8 @@ import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
-import net.minecraft.world.level.block.MossyCarpetBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -30,6 +29,8 @@ import java.util.function.Predicate;
 @SuppressWarnings({"RedundantSuppression", "DataFlowIssue"})
 public final class OffsetBlockStateModel implements BlockStateModel {
     private static final boolean CULL_TRACE = Boolean.getBoolean("slabbed.render.offset.cullTrace");
+    /** {@code Direction.values()} clones its array on every call; this runs per block per section. */
+    private static final Direction[] DIRECTIONS = Direction.values();
 
     private final BlockStateModel wrapped;
     private final FabricBlockStateModel fabricWrapped;
@@ -37,6 +38,10 @@ public final class OffsetBlockStateModel implements BlockStateModel {
     public OffsetBlockStateModel(BlockStateModel wrapped) {
         this.wrapped = wrapped;
         this.fabricWrapped = wrapped;
+    }
+
+    BlockStateModel unshiftedModel() {
+        return wrapped;
     }
 
     @Override
@@ -57,42 +62,56 @@ public final class OffsetBlockStateModel implements BlockStateModel {
     @Override
     public void emitQuads(QuadEmitter emitter, BlockAndTintGetter view, BlockPos pos, BlockState state, RandomSource random,
                           Predicate<Direction> cullTest) {
+        // Resolve the frozen model dy before deciding whether this chain owns the special bridge.
+        // A lowered TOP chain must take the ordinary shifted emitter path; only a flush TOP chain
+        // keeps the 24px bridge. DOUBLE retains its existing bridge policy in SlabSupport.
+        float dy;
+        if (SlabbedDiagnosticsBridge.shouldCaptureModelBake()
+                && SlabbedDiagnosticsBridge.isModelBakeArmed(pos.asLong())) {
+            dy = slabbed$modelDyCaptured(view, pos, state);
+        } else {
+            dy = slabbed$modelDy(view, pos, state);
+        }
         // A Y-axis chain hanging under a slab ceiling emits extended geometry so the column connects
         // continuously to the slab (no gap) — the chainable connect rule, distinct from lantern follow.
         // Guarded: its support probe reads pos.above(), which can step outside the render-region border
         // for a block at the section's top edge (26.x throws on OOB) — fall through to normal emission.
         try {
-            if (ChainCeilingGeometry.emitIfPresent(fabricWrapped, emitter, view, pos, state, random, cullTest)) {
-                // MODEL_STALE sentinel: the bridge renders at grid height by design — record dy=0 so an
-                // armed chain cell is not misread as "never re-baked" by the absence rule.
-                if (SlabModelStaleSentinel.shouldCapture() && SlabModelStaleSentinel.isArmed(pos.asLong())) {
-                    SlabModelStaleSentinel.recordBake(pos, 0.0f);
-                }
+            if (ChainCeilingGeometry.emitIfPresent(fabricWrapped, emitter, view, pos, state, dy, random, cullTest)) {
                 return;
             }
         } catch (IndexOutOfBoundsException outsideRenderRegion) {
             // fall through to the standard offset emission below (also render-region guarded)
         }
-        // MODEL_STALE sentinel capture — SUBJECT emissions only (a neighbor probe from another section's
-        // bake pass recomputes fresh dy and would mask that this pos's own mesh is stale), and never the
+        // MODEL_STALE sentinel capture was resolved above for this SUBJECT emission only (a neighbor
+        // probe from another section's bake pass recomputes fresh dy and would mask this pos's own
+        // mesh as stale), and never the
         // render-region OOB fallback (that 0.0 is a border artifact, not a dy decision — the section
         // re-bakes with fuller bounds a frame later). Gate order is load-bearing (perf contract): one
         // volatile read, then the armed-set binary search, before any other work.
-        float dy;
-        if (SlabModelStaleSentinel.shouldCapture() && SlabModelStaleSentinel.isArmed(pos.asLong())) {
-            dy = slabbed$modelDyCaptured(view, pos, state);
-        } else {
-            dy = slabbed$modelDy(view, pos, state);
-        }
         // DODO / step-face cull: a FLAT block (dy=0) adjacent to a lowered one ALSO owns a step face
         // whose cullFace must be cleared — otherwise the strip the neighbour's -0.5 offset exposes
         // culls into a see-through "ghost window". 26.1.2 previously only wrapped dy!=0 blocks, so the
         // flat side of a lowered-vs-flat seam was left culled. Wrap (clearing cullFace on mismatched-dy
         // faces, no Y shift when dy=0) whenever this block is offset OR any neighbour sits at a
         // different dy. Renderer-agnostic (edits the quad's own cullFace). Port of 1.21.1 clearStepCullFaces.
-        boolean stepSeam = dy != 0.0f || slabbed$anyMismatchedNeighborDy(view, pos, dy);
-        QuadEmitter out = stepSeam ? YOffsetEmitter.wrap(emitter, dy, slabbed$hasMismatchedNeighborDy(view, pos, dy)) : emitter;
-        fabricWrapped.emitQuads(out, view, pos, state, random, slabbed$offsetAwareCullTest(view, pos, state, dy, cullTest));
+        // PERF (render-path fix-round F3): ONE seam state per block. It memoises each of the six
+        // neighbour dys on first demand and is simultaneously the offset-aware cull predicate, the
+        // step-seam probe, and the cull-face-clearing quad transform — three consumers that previously
+        // each allocated their own capturing lambda and each re-resolved the same neighbour dy (the
+        // per-quad one re-resolving it for every emitted quad). Lazy, so the early-exit behaviour of
+        // the step-seam probe and the "dy != 0 short-circuits it entirely" ordering are unchanged.
+        SeamState seam = new SeamState(view, pos, state, dy, cullTest);
+        // Fit straight rails to connected seats and apply their stored height exactly once.
+        if (RailSlopeGeometry.emitIfFitted(fabricWrapped, emitter, view, pos, state, dy, random, seam)) {
+            return;
+        }
+        if (FenceCeilingGeometry.emitIfConnected(fabricWrapped, emitter, view, pos, state, dy, random, seam)) {
+            return;
+        }
+        boolean stepSeam = dy != 0.0f || seam.anyMismatchedNeighborDy();
+        QuadEmitter out = stepSeam ? YOffsetEmitter.wrapWithTransform(emitter, dy, seam) : emitter;
+        fabricWrapped.emitQuads(out, view, pos, state, random, seam);
         // Phase 3a band emission PULLED after live rejection (TEST (9), 2026-07-07): BAKE_LOCK_UV
         // derives UVs from vertex positions, and band tops exceed the unit square — the UVs walk off
         // the block's sprite into NEIGHBORING ATLAS SPRITES, painting alien texture strips on every
@@ -145,9 +164,8 @@ public final class OffsetBlockStateModel implements BlockStateModel {
 
     /**
      * The render-intent dy policy, publicly callable so the MODEL_STALE sentinel judges live dy with the
-     * SAME function the capture records (adversarial review finding #1: judging with raw
-     * {@code SlabSupport.getYOffset} while capturing this policy guaranteed false DIVERGENT reds on
-     * carpets, whose render dy deliberately differs from their logical dy).
+     * SAME function the capture records. C5 retires carpet's separate render courtesy, so model and
+     * logical dy now share the stored {@link SlabSupport#getYOffset} authority.
      */
     public static float liveModelDy(BlockAndTintGetter view, BlockPos pos, BlockState state) {
         return slabbed$modelDy(view, pos, state);
@@ -173,7 +191,7 @@ public final class OffsetBlockStateModel implements BlockStateModel {
     private static float slabbed$modelDyCaptured(BlockAndTintGetter view, BlockPos pos, BlockState state) {
         try {
             float dy = slabbed$modelDyUnguarded(view, pos, state);
-            SlabModelStaleSentinel.recordBake(pos, dy);
+            SlabbedDiagnosticsBridge.recordModelBake(pos, dy);
             return dy;
         } catch (IndexOutOfBoundsException outsideRenderRegion) {
             return 0.0f;
@@ -181,10 +199,6 @@ public final class OffsetBlockStateModel implements BlockStateModel {
     }
 
     private static float slabbed$modelDyUnguarded(BlockAndTintGetter view, BlockPos pos, BlockState state) {
-        if (state.getBlock() instanceof CarpetBlock || state.getBlock() instanceof MossyCarpetBlock) {
-            return (float) ClientDy.dyFor(view, pos, state);
-        }
-
         float dy = (float) SlabSupport.getYOffset(view, pos, state);
         if (dy == 0.0f) {
             return 0.0f;
@@ -213,21 +227,74 @@ public final class OffsetBlockStateModel implements BlockStateModel {
         }
     }
 
-    private static Predicate<Direction> slabbed$offsetAwareCullTest(
-            BlockAndTintGetter view,
-            BlockPos pos,
-            BlockState state,
-            float dy,
-            Predicate<Direction> cullTest
-    ) {
-        return direction -> {
+    /**
+     * Per-block, per-emission neighbour-dy state (fix-round F3). Not thread-safe and not reused: one
+     * instance lives for exactly one {@link #emitQuads} call on one mesh worker thread, and the render
+     * view it reads is immutable for the duration of a section compile — which is why memoising a
+     * neighbour's dy cannot change any answer relative to resolving it afresh at each of the three
+     * consumers.
+     *
+     * <p>As {@link Predicate}: the offset-aware cull test — a face whose neighbour sits at a different
+     * model dy is never culled (its step strip is exposed), otherwise vanilla decides.
+     *
+     * <p>As {@link QuadTransform}: the DODO step-face fix — clear the {@code cullFace} of a quad facing
+     * a mismatched neighbour (keeping it as the nominal face) so the strip the neighbour's offset
+     * exposes is not culled into a see-through ghost window.
+     */
+    private static final class SeamState implements Predicate<Direction>, QuadTransform {
+        private final BlockAndTintGetter view;
+        private final BlockPos pos;
+        private final BlockState state;
+        private final float dy;
+        private final Predicate<Direction> cullTest;
+        /** Two 6-bit masks instead of a float array: only the mismatch verdict is ever consumed, and
+         *  the trace path (off by default) is the sole reader of the dy value itself. */
+        private int resolvedMask;
+        private int mismatchMask;
+
+        SeamState(BlockAndTintGetter view, BlockPos pos, BlockState state, float dy,
+                  Predicate<Direction> cullTest) {
+            this.view = view;
+            this.pos = pos;
+            this.state = state;
+            this.dy = dy;
+            this.cullTest = cullTest;
+        }
+
+        /** True if ANY of the 6 neighbours sits at a different model dy than this block (a lowered-vs-
+         *  flat step seam). Exits on the first mismatch, so a seam block resolves only what it must. */
+        boolean anyMismatchedNeighborDy() {
+            for (Direction direction : DIRECTIONS) {
+                if (mismatched(direction)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean mismatched(Direction direction) {
+            int bit = 1 << direction.ordinal();
+            if ((resolvedMask & bit) == 0) {
+                float resolved = slabbed$neighborModelDy(view, pos.relative(direction));
+                resolvedMask |= bit;
+                if (Math.abs(resolved - dy) > 1.0e-6f) {
+                    mismatchMask |= bit;
+                }
+            }
+            return (mismatchMask & bit) != 0;
+        }
+
+        @Override
+        public boolean test(Direction direction) {
             if (direction == null || cullTest == null) {
                 return false;
             }
-            BlockPos neighborPos = pos.relative(direction);
-            float neighborDy = slabbed$neighborModelDy(view, neighborPos);
-            if (Math.abs(neighborDy - dy) > 1.0e-6f) {
+            if (mismatched(direction)) {
                 if (CULL_TRACE) {
+                    BlockPos neighborPos = pos.relative(direction);
+                    // Trace-only re-read: the value is identical (the view is immutable for the
+                    // section compile), and keeping it out of the steady-state path costs nothing.
+                    float neighborDy = slabbed$neighborModelDy(view, neighborPos);
                     BlockState neighborState;
                     try {
                         neighborState = view.getBlockState(neighborPos);
@@ -235,31 +302,23 @@ public final class OffsetBlockStateModel implements BlockStateModel {
                         neighborState = null;
                     }
                     boolean vanillaCull = cullTest.test(direction);
-                    slabbed$traceCullDecision(pos, direction, dy, neighborPos, neighborDy, state, neighborState, vanillaCull);
+                    slabbed$traceCullDecision(pos, direction, dy, neighborPos,
+                            neighborDy, state, neighborState, vanillaCull);
                 }
                 return false;
             }
             return cullTest.test(direction);
-        };
-    }
-
-    private static Predicate<Direction> slabbed$hasMismatchedNeighborDy(BlockAndTintGetter view, BlockPos pos, float dy) {
-        return direction -> {
-            float neighborDy = slabbed$neighborModelDy(view, pos.relative(direction));
-            return Math.abs(neighborDy - dy) > 1.0e-6f;
-        };
-    }
-
-    /** True if ANY of the 6 neighbours sits at a different model dy than this block (a lowered-vs-flat
-     *  step seam). Used to clear cull faces even for a dy=0 block at a seam (the DODO ghost-window fix). */
-    private static boolean slabbed$anyMismatchedNeighborDy(BlockAndTintGetter view, BlockPos pos, float dy) {
-        for (Direction direction : Direction.values()) {
-            float neighborDy = slabbed$neighborModelDy(view, pos.relative(direction));
-            if (Math.abs(neighborDy - dy) > 1.0e-6f) {
-                return true;
-            }
         }
-        return false;
+
+        @Override
+        public boolean transform(MutableQuadView quad) {
+            Direction cullFace = quad.cullFace();
+            if (cullFace != null && mismatched(cullFace)) {
+                quad.cullFace(null);
+                quad.nominalFace(cullFace);
+            }
+            return true;
+        }
     }
 
     private static void slabbed$traceCullDecision(

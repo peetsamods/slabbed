@@ -1,29 +1,184 @@
-## [Unreleased]
+## [0.6.2-alpha+26.1.2]
 
-- **MODEL_STALE sentinel (debug/proof tooling).** While `/slabdev record` is on, Slabbed now watches every
-  placement's neighborhood and compares what the chunk mesher actually baked against live block geometry;
-  a model stuck at the wrong height for more than ~5 seconds produces a red row in the recorder log
-  (`session.jsonl`/`mismatches.tsv`, `LIVE_MODEL_STALE_*`) and a rate-limited chat ping. Verified by 16 new
-  gametests + a real-renderer self-check. Recorder off costs one volatile read per block emission with zero
-  allocation — machine-enforced by a new allocation gate. Triage guide: `docs/process/MODEL_STALE_RUNBOOK.md`.
-- **Jar identity stamp.** Jars now embed the exact git commit + build time (`Slabbed-Git-Sha`,
-  `Slabbed-Build-Time` in `MANIFEST.MF`); the recorder session manifest records them and `/slabdev record`
-  echoes `build=<sha> jar=<file>` in chat, so a session log is always attributable to an exact build.
-- Fixed: lowered candles, candle cakes, brewing stands, wall redstone torches, and decorated-pot
-  insert bursts spawned their particles at grid height — 0.5 above the lowered model (the four
-  remaining particle fixes from the 1.21.11 0.5.0 line, now ported).
-- Recorder: ensemble-coherence verdicts — mixed-height neighbors that clip into each other, leave
-  mid-stack gaps, or occupy cells invisibly (the dominant deep-compound complaint) are now auto-flagged
-  as LIVE_ENSEMBLE_* rows with pair positions, dys, and depth (design: docs/design/ENSEMBLE_COHERENCE_DESIGN.md).
-- Recorder: action rows now carry side/player and the placement cell's pre-place state+dy; block
-  BREAKS are recorded (broken cell + neighbors); client/server placement-height disagreements are
-  auto-flagged (`LIVE_PLACEMENT_SIDE_DY_SPLIT`); the summary proves the sentinel actually ran
-  (`sentinelArmedTotal`/`sentinelSamplePasses`).
-- Fixed: a bridged copper chain under a slab ceiling rendered with the plain iron texture (per-variant
-  bridge models; the chain's grid-height bridge geometry itself is intentional and unchanged).
-- *(Note: the 2026-07-02→06 porting-campaign fixes — L8–L12 ports, beta-notice port, hopper/chest
-  cantilever, the mesh-staleness re-mesh family — are not yet itemized here; backfill pending before the
-  next release cut.)*
+See LAW.md — this changelog does not redefine the law.
+
+This is a one-time refresh of the Minecraft 26.1.2 build. The last public 26.1 file was
+`0.4.2-beta.2`; this release brings 26.1.2 up to the same behaviour as `0.6.1-alpha` on 26.2, with
+no new features beyond that. The 26.1.2 line is frozen after this release unless demand returns.
+
+- Everything listed under `0.6.1-alpha+26.2` and the earlier 0.5.x / 0.6.0 notes below now applies on
+  26.1.2: lowered fence posts, rails and redstone on lowered slabs, remembered heights through
+  material swaps and block replacements, deep side placement, hanging decorations that keep their
+  seat and never stall a chunk load, farmland and path handling, and the Terrain Slabs, Sodium and
+  Lithium compatibility work.
+- Beds placed on lowered supports settle at the right height straight away on your screen. On 26.1.2
+  the game itself only adds the second half of a bed on the server, so Slabbed now adds it on the
+  client too, the way 26.2 does; without that the bed flashed at full height until the server replied.
+- Sulfur spikes do not exist on 26.1.2, so that part of the stored-height coverage is absent here.
+- Requires Fabric Loader 0.19.5 or newer and Fabric API 0.155.3+26.1.2 or newer.
+
+## [0.6.1-alpha+26.2]
+
+See LAW.md — this changelog does not redefine the law.
+
+- Fence posts now meet a nearby slab ceiling across a half-block gap. The post keeps its placed height, and its visible connection can be targeted correctly.
+- Placing a fitting post beneath a lowered slab now uses the available space correctly.
+- Slabs keep their saved height when they change material without changing shape.
+- Direct block replacements clear the departed block's height, so a later placement cannot inherit it.
+- Deep side placements follow the aimed face and stop at the actual landing surface.
+- Placing supported blocks on farmland or dirt paths converts the support to dirt when appropriate; crops retain their farmland.
+- Tilling or shovelling a lowered block preserves its placed height.
+- Lowered campfire particles now rise from the visible fire.
+
+Release labels now use major.minor.patch plus a maturity label, without numbered alpha or beta counters.
+
+## [0.5.2-alpha.1+26.2] — MC 26.2 alpha
+
+Released 2026-08-31 under the source tag `release/mc262-0.5.2-alpha.1`, published to Modrinth.
+
+See LAW.md — this changelog does not redefine the law.
+
+### Changed
+
+- **Dev-only flag rename.** Three developer diagnostic flags lost their old personal-name prefix
+  and are now `-Dslabbed.beta4AboveAngleRedOnly`, `-Dslabbed.beta4AdjacentVisibleRedOnly`, and
+  `-Dslabbed.beta4TargetingRedOnly`; the diagnostic log markers they gate were renamed the same
+  way (`SLABBED_BETA4_*` / `SLABBED_BETA35_*`). These are development tools that are off by
+  default and not part of any released feature; the rename only matters if you had one of the old
+  flags in a launcher profile — swap the old prefix for `slabbed.` and keep the rest.
+
+### New
+
+- **Terrain Slabs slabs you place now act like their vanilla counterparts.** A grass slab, dirt
+  slab, or any other Terrain Slabs slab that a player places gets the same locked-in height as a
+  vanilla slab: it lowers onto lowered supports, cantilevers at the matching height, stacks, and is
+  no longer silently refused when aimed below half a block down. This lifts the limitation
+  documented in the 0.5.0-alpha.1 notes ("TS-on-vanilla, TS+TS, deep chains"). Natural Terrain
+  Slabs terrain generated by the world is deliberately untouched — it never receives a placed
+  height and keeps rendering exactly as Terrain Slabs made it, which is what protects terrain from
+  see-through seams. Objects sitting on natural Terrain Slabs terrain are a separate follow-up.
+  Verified by automated tests and confirmed in live play.
+
+### Fixes
+
+- **Mobs, arrows, and explosions respect what you see.** A block resting lower than its grid cell
+  was invisible to sight lines and projectiles in its lower half — mobs could see (and shoot) you
+  through visibly solid cover, arrows flew through the drawn body, and an explosion behind it
+  sheltered nobody. All three now treat a lowered block as solid exactly where it is drawn. The
+  empty-looking space above it is correctly clear to all three as well.
+- **Lowered blocks are solid exactly where you see them.** A block resting lower than its grid cell
+  was solid for half a block *above* its visible top: you stood in the air above the surface instead
+  of on it, and you could not step up onto it from an adjacent slab at all — the invisible ledge was
+  taller than you can jump. The block's collision now follows its visual, so the surface you see is
+  the surface you stand on. The underside is unchanged, so nothing has become walk-through-able.
+  ([#31](https://github.com/peetsamods/slabbed/issues/31))
+- **Scaffolding stacks where you aim again.** Side-clicking a scaffolding column to extend it did
+  nothing; clicking its top face put a floating scaffolding diagonally away from where you aimed, and
+  those strays stayed behind when the original was broken. Vanilla moves a scaffolding placement away
+  from the cell you clicked, and the mod was measuring the height against the clicked cell instead of
+  the one the block actually landed in, then freezing that wrong height permanently.
+  ([#65](https://github.com/peetsamods/slabbed/issues/65))
+- **Deep scaffolding accepts side-clicks.** Side-clicking a scaffolding column that renders a block
+  or more below its cell no longer makes the block flicker in and vanish — the server now validates
+  the click against the position you can actually see. Confirmed in live play.
+- **Things hang under lowered lanterns.** Hanging a chain (or anything) beneath a lantern that sits
+  lower than its cell no longer gets silently refused. Confirmed in live play.
+
+### Improved
+
+- **The debug commands actually exist now.** `/slabdy` and `/slabdev` are meant to ship in every
+  build, switched off until you ask for them. On this build neither one was reachable at all:
+  `/slabdev` only registered from a development-only companion that is not in the download, and
+  `/slabdy` had never been registered anywhere. Both are now available in the released build, off
+  by default, and neither does anything until you type it. `/slabdy row` prints the full
+  diagnostic readout for the block you are looking at, and `/slabdy build` (or `/slabdev build`)
+  prints the exact build you are running, which is what a bug report needs. `/slabdev debug` and
+  `/slabdev record` keep their existing spelling; in a normal download they answer "not available
+  in this build" instead of failing silently, because the overlay and the recorder they drive are
+  development tools that are deliberately not shipped. The `/slabrig` test-scene commands stay out
+  of the download, unchanged.
+
+## [0.5.0-alpha.1+26.2] — MC 26.2 alpha
+
+**A heads-up before you update**
+
+This alpha finally locks in a block's height the moment you place it — no more slow pop-in, no more things drifting or flickering after you've already built them. It's the biggest fix I've made since I started this mod back in February, and it's the reason this build is worth trying.
+
+The tradeoff: that locked-in height only starts existing for blocks placed *under this version*. If you open a world you built on an earlier version, anything you'd already lowered won't carry that forward — it'll look like it was placed at normal height instead. Nothing is deleted or broken, it's a visual/behavior reset for blocks placed before this update, not data loss.
+
+**Please back up any world you care about before opening it in this build.** If you want your existing world to stay exactly as it is for now, just hold off and keep playing on your current version — try this one on a copy, or a fresh world, first.
+
+I'm looking into fixing this for existing worlds automatically in a follow-up build. In the meantime, if you're comfortable editing your launcher's JVM arguments, adding `-Dslabbed.frozenDy=false` restores the old behavior.
+
+This is an alpha because I want real feedback before I call anything stable — if something looks wrong, tell me. Thanks for testing.
+
+Full details for everything below are in "Known limitations and alpha testing request."
+
+### New
+
+- **Your block stays where you put it.** A placed block's height is now decided at the moment you place it and locked in from then on. Nothing that happens nearby afterwards — breaking a neighbor, placing next to it, updates rippling through the area — will ever move a block you already placed. This is the headline change of this build, it is on by default, and it has been confirmed in live play, including specifically testing that removing a lowered block's own support does not pop a block placed on top of it. **This does change how existing worlds look — read the first item under Known limitations before you open one.**
+- **Build deeper.** Stepped-down slab arrangements are no longer stopped at one full block below grid level; towers can now keep lowering past the old limit. Confirmed in live play down to two and a half blocks below, including a crash-free deep-tower stress pass.
+- **World-join notice.** Joining a world now shows a short notice reminding you that you are on a pre-release build, and its dismiss option now reports honestly instead of claiming success when it could not apply.
+
+### Improved
+
+- **Blocks land where you aim.** The landing logic for slabs and full blocks was rebuilt so that the spot you aim at is the spot you get, and side placements deep below grid level are no longer rejected by the server. Confirmed in live play.
+- **Chains and dripstone under lowered ceilings.** Continuing a chain or dripstone run from a lowered slab behaves much better: new links line up with the existing run instead of drifting, a chain placed against a flush ceiling no longer ends up half a block too high, follow-on links well below the surface are accepted, side-aimed placements pick the correct half, and dripstone continues correctly both upward and downward — including when you click its side. Confirmed much improved in live play; a few scenarios, including chains placed against a flush ceiling and the deepest runs, are still being verified (see Known limitations).
+- **Clicking into visible space works.** When a block renders below floor level, clicking its top face now places into the open space you can actually see instead of refusing the click. Confirmed in live play.
+- **A wave of ported stability fixes.** The stability campaign from the 1.21.11 line is now in this build: torches, fences, walls, and bottom slabs sit correctly on lowered top-slab carriers; vertical slabs keep their anchoring and never pop; and Terrain Slabs blocks are never mistaken for Slabbed carriers, with the overhang traversal logic guarded accordingly. Confirmed together in a live session.
+- **Terrain Slabs compatibility.** Deferring to Terrain Slabs' own "on-top" blocks now covers everything Terrain Slabs treats that way, not just vegetation. Verified by automated tests.
+- **Placement-state hardening.** A broad defensive pass tightened how placement-time state is captured and preserved — height read-back, waterlogging symmetry, freeze handling for connecting blocks, marker hand-off, and more. To be clear about credit: the day-to-day stability you will feel comes chiefly from the locked-in placement height described under New; this pass hardens the same placement-time data that feature relies on.
+- **Leaner world sync.** The data that carries placed-height information in chunk sync is now compacted. Verified by automated tests. (This is the same change that fixes the chunk-loading failure below.)
+- **Cleaner release jar.** Development-only diagnostics are now separated out of the normal release jar.
+
+### Fixes
+
+- **Worlds no longer fail to load after dense slab building** *(reported as issue #38)*. A chunk holding enough placed slabs could exceed a size limit and refuse to load, taking that part of the world with it. The placed-height data is now stored compactly so it stays well under the limit. Verified by automated tests.
+- **Mobs no longer spawn on bottom slabs** *(reported as issue #39)*. Slab mob-proofing behaves like vanilla again. Verified by automated tests; a long overnight spawn check has not been run.
+- **A significant rendering slowdown is fixed.** Reading a block's locked-in height on the render path no longer takes a shared lock or allocates memory for every block in view, and rendering blocks near a lowered surface no longer routes through reflection. Confirmed smooth in live play across ordinary building, chunk loading, and a dense build; no formal benchmark comparison was run, so please still report performance issues per the request below.
+- **Standing signs of every wood now sit flush on a lowered slab.** Previously only oak did; every other wood's standing sign could float above the surface instead of resting on it.
+- **Overlap protection.** Placements that would interpenetrate a lowered block already occupying that space are now refused — including the case of placing through an open trapdoor — while legitimate edge-contact placements still work. Confirmed in live play.
+- **Hoppers and chests no longer snap.** Hoppers, chests, and similar flat block entities hold their placed height instead of snapping to grid. Confirmed in live play.
+- **Stale visuals refresh promptly.** The rendered shape of blocks near a height change now updates right away instead of showing an outdated shape — including with Sodium, where the correction could previously take up to about 30 seconds — and fences, walls, and iron bars connect visually without delay. (The blocks themselves never moved; this fixes the picture catching up to reality.) Verified in live sessions.
+- **Particles sit at the right height.** Lowered candles, candle cakes, brewing stands, wall redstone torches, and decorated-pot insert bursts now spawn their particles at the lowered model instead of half a block above it (the remaining particle fixes ported from the 1.21.11 line).
+- **Copper chain texture.** A bridged copper chain under a slab ceiling no longer renders with the plain iron chain texture. Confirmed in live play.
+
+### Known limitations and alpha testing request
+
+Three blanket caveats up front:
+
+- **If you open a world you built on an earlier version, its previously lowered blocks will look flat.** Height is now decided and locked in the moment you place a block, but only going forward — a block placed under an earlier version has no such record, and this build does not fall back to recomputing its height live the way older versions did. The block itself is not moved or damaged, and anything you place from now on will lower and lock in correctly; it is specifically already-placed lowered blocks that will render and behave as if they were never lowered. There is no automatic conversion for existing worlds, and this also applies to lowered-looking blocks from world generation, `/setblock`, or another mod. **Back up any world before opening it in this build**, and consider testing on a copy or a fresh world first.
+- **Broad mod compatibility is an unverified alpha risk.** Running this build inside large modpacks has not been broadly tested.
+- **No formal performance benchmark was run.** A significant render-path slowdown was found and fixed this build (see Fixes), and normal play has felt smooth since, but nothing here is a measured performance guarantee — please treat it as an open question and report anything that feels off.
+
+The following changes shipped in this build pass their automated tests but have **not yet been fully re-verified in live play**. They should be improvements — please treat them as "being verified," not "done," and report anything odd:
+
+- Client and server agreeing on placement height at the instant of placement (this targets the brief flicker some placements showed).
+- Ordinary objects such as flower pots landing at the aimed height.
+- Interacting with deeply lowered blocks — empty-hand use, use while holding an item, and powder-snow contact — no longer being rejected by the server.
+- Deep placements being validated against the actual slab shapes rather than a coarse approximation.
+- Potted-plant changes (for example, planting into an empty pot) keeping the pot's placed height.
+- Lever, powered redstone wire, and use-created fire particles seating at the lowered height.
+- Chains placed against a flush ceiling landing at the corrected height, and the deepest chain and dripstone continuation cases (runs continuing well past one block down).
+
+Known open issues:
+
+- In some deep arrangements, a hanging chain can still render at the wrong height even though its targeting outline and collision are correct.
+- A connected dripstone's second segment at depth may still misbehave; this is parked for a follow-up build.
+- In certain deep arrangements, a few block families — doors, carpets, banners, and beds — may still land at grid height rather than the lowered height (powder snow intentionally never lowers). Per-family placement height is ongoing work.
+- Redstone dust carries a signal up a lowered step but not back down it. This looks like an existing vanilla quirk made more visible by the mod's lowered blocks rather than something the mod itself is doing, but it has not been fully root-caused — and a fix applied before it is properly diagnosed risks breaking dust connections that currently work correctly, so it is deferred rather than rushed.
+
+**How you can help — alpha testing request.** If you hit a problem, the most useful report includes:
+
+- **Reproducible steps** — what you placed, where, and in what order, so we can recreate it.
+- **Your full mod list** (and loader version).
+- **Your `latest.log`, or the crash report** where one was produced.
+- **A screenshot or video** of the problem.
+- **For performance reports:** a comparison of the same scene with Slabbed enabled versus disabled — a report that says "lag with the mod on AND off" versus "lag only with the mod on" is worth ten times a bare "it lags."
+
+If we need extra detail on a specific report, we may send you a separate diagnostics build to reproduce it with — the normal release jar you have now carries none of that tooling.
+
+Thank you for testing an alpha — every report above makes the next build better.
 
 ## [0.4.2-beta.2+26.2] - MC 26.2 debug HUD release correction
 

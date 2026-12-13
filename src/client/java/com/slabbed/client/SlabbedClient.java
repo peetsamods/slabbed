@@ -1,89 +1,58 @@
 package com.slabbed.client;
 
 import com.slabbed.Slabbed;
-import com.slabbed.util.BuildStamp;
-import com.slabbed.util.LiveCursorIntentRecorder;
+import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.PlacementRulesPayload;
+import com.slabbed.network.SlabStackingSettingPayload;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 
 import java.lang.reflect.InvocationTargetException;
 
 public final class SlabbedClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        PlacementDyPredictionJournal.init();
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(
+                com.slabbed.network.PlacementDyCorrectionPayload.TYPE,
+                (payload, context) -> {
+                    com.slabbed.network.PlacementDyPredictionBridge.traceCorrectionWire(
+                            "RECEIVE", payload.signature());
+                    PlacementDyPredictionJournal.onCorrection(context.client().level, payload);
+                });
         initRuntimeDiagnostics("logInspectSessionStart", "inspect diagnostics",
                 Boolean.getBoolean("slabbed.inspect") || Boolean.getBoolean("slabbed.b2.live.trace"));
         SlabbedModelLoadingPlugin.init();
         SlabAnchorClientSync.init();
         initRuntimeDiagnostics("initBsFbLiveTraceClient", "BS/FB live trace client",
                 Boolean.getBoolean("slabbed.bsfb.live.trace"));
-        initGapFillerOverlay();
-        initTargetDyCommand();
-        initScreenshotCaptureService();
         initDyFingerprintDump();
-        SlabModelStaleSentinelClient.init();
         BetaNoticeClient.init();
-        com.slabbed.client.palette.SlabPalette.init();
-    }
-
-    private static void initTargetDyCommand() {
-        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
-                dispatcher.register(ClientCommands.literal("slabdev")
-                        .then(ClientCommands.literal("debug")
-                                .executes(context -> setTargetDyOverlay(!TargetDyOverlay.isEnabled()))
-                                .then(ClientCommands.literal("on")
-                                        .executes(context -> setTargetDyOverlay(true)))
-                                .then(ClientCommands.literal("off")
-                                        .executes(context -> setTargetDyOverlay(false)))
-                                .then(ClientCommands.literal("toggle")
-                                        .executes(context -> setTargetDyOverlay(!TargetDyOverlay.isEnabled()))))
-                        .then(ClientCommands.literal("record")
-                                .executes(context -> setLiveCursorRecorder(LiveCursorIntentRecorder.toggle()))
-                                .then(ClientCommands.literal("on")
-                                        .executes(context -> setLiveCursorRecorderTo(true)))
-                                .then(ClientCommands.literal("off")
-                                        .executes(context -> setLiveCursorRecorderTo(false)))
-                                .then(ClientCommands.literal("toggle")
-                                        .executes(context -> setLiveCursorRecorder(LiveCursorIntentRecorder.toggle()))))));
-    }
-
-    private static int setTargetDyOverlay(boolean enabled) {
-        TargetDyOverlay.setEnabled(enabled);
-        Minecraft client = Minecraft.getInstance();
-        if (client.player != null) {
-            client.player.sendSystemMessage(Component.literal(
-                    "[slabdev] debug overlay: " + (enabled ? "on" : "off")));
-        }
-        return 1;
-    }
-
-    private static int setLiveCursorRecorderTo(boolean target) {
-        // The recorder's toggle() flips its own volatile flag; drive it to the requested state.
-        if (LiveCursorIntentRecorder.enabled() != target) {
-            LiveCursorIntentRecorder.toggle();
-        } else if (target) {
-            // Already on: still ensure the session dir/manifest exist for a fresh /slabdev record on.
-            LiveCursorIntentRecorder.bootstrap();
-        }
-        return setLiveCursorRecorder(target);
-    }
-
-    private static int setLiveCursorRecorder(boolean enabled) {
-        Minecraft client = Minecraft.getInstance();
-        if (client.player != null) {
-            client.player.sendSystemMessage(Component.literal(
-                    "[slabdev] live cursor recorder: " + (enabled ? "on" : "off")
-                            + " (" + LiveCursorIntentRecorder.currentLogPathDisplay() + ")"));
-            // Jar-identity echo: a session log must be attributable to an exact build, in-game, without
-            // digging into the profile folder (same-version/different-bytes jars have already happened).
-            client.player.sendSystemMessage(Component.literal(
-                    "[slabdev] " + BuildStamp.describeShort()));
-        }
-        return 1;
+        IssueReportClient.init();
+        ClientPlayNetworking.registerGlobalReceiver(PlacementRulesPayload.TYPE, (payload, context) -> {
+            if (!context.client().hasSingleplayerServer()) SlabbedConfig.setRemote(payload.rules(), true);
+        });
+        ClientPlayConnectionEvents.INIT.register((handler, client) ->
+                SlabbedConfig.setRemote(client.hasSingleplayerServer() ? null : SlabbedConfig.defaults(), false));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
+                SlabbedConfig.setRemote(null, false));
+        ClientPlayNetworking.registerGlobalReceiver(SlabStackingSettingPayload.TYPE, (payload, context) -> {
+            if (!context.client().hasSingleplayerServer()) {
+                SlabbedConfig.setRemote(SlabbedConfig.defaults().withAutomaticSlabStacking(payload.enabled()), false);
+            }
+        });
+        // Ships in EVERY jar, default off — the standing debug-tooling rule, under the maintainer's
+        // 2026-08-07 reading that the command must be INVOCABLE on a shipped jar rather than merely
+        // present as bytes. Unconditional on purpose: no isDevelopmentEnvironment() guard and no
+        // reflective hook, because either one is exactly how /slabdy and /slabdev came to be
+        // unreachable on this line. Cost is two Brigadier trees built once at client init; the
+        // commands install no tick hook, no HUD element and no world-save writer, and touch nothing
+        // until someone types them. The /slabrig family does NOT follow them out of the gate — it
+        // stays dev-gated in Slabbed.initDevFeatures and excluded from the release artifacts.
+        SlabbedDebugCommands.register();
+        ManualDyKeybind.init();
     }
 
     private static void initDyFingerprintDump() {
@@ -101,23 +70,12 @@ public final class SlabbedClient implements ClientModInitializer {
         invokeStaticNoArg("com.slabbed.util.RuntimeDiagnostics", methodName, label);
     }
 
-    private static void initGapFillerOverlay() {
-        if (!SlabbedClientFlags.GAP_FILL) {
-            return;
-        }
-        invokeStaticInit(
-                "com.slabbed.client.GapFillerOverlay",
-                "gap filler overlay");
-    }
-
-    private static void initScreenshotCaptureService() {
-        if (!FabricLoader.getInstance().isDevelopmentEnvironment()) {
-            return;
-        }
-        invokeStaticInit(
-                "com.slabbed.client.ScreenshotCaptureService",
-                "screenshot capture service");
-    }
+    // The ScreenshotCaptureService and GapFillerOverlay reflective hooks were removed by the
+    // release-allowlist ruling: both target classes are compile-excluded from the client source set
+    // on this line (build.gradle sourceSets.client excludes), so Class.forName could NEVER succeed —
+    // the hooks were permanently dangling and only logged a warning. GapFillerOverlay's removal also
+    // lets SlabbedClientFlags (whose only member fed that hook) leave the release artifacts without
+    // stranding a getstatic on a missing class.
 
     private static void invokeStaticInit(String className, String label) {
         invokeStaticNoArg(className, "init", label);
