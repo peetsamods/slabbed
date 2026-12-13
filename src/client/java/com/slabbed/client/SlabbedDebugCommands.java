@@ -158,8 +158,8 @@ public final class SlabbedDebugCommands {
          * {@code ClientPacketListener.sendCommand}, which {@code ChatScreen.handleChatInput} calls;
          * {@code ChatScreen.keyPressed} then closes the chat screen with a {@code setScreen(null)}
          * later in that SAME call. Opening the screen inline is therefore overwritten in the same
-         * frame. {@code Minecraft.execute} queues it onto the client task queue, which drains after
-         * the chat screen is gone. Do not "simplify" this back to a direct call.
+         * frame. Use schedule even on the client thread because execute can run inline.
+         * Do not "simplify" this back to a direct call.
          */
         @Override
         public void openSettings() {
@@ -167,7 +167,7 @@ public final class SlabbedDebugCommands {
             if (client == null) {
                 return;
             }
-            client.execute(() -> client.setScreenAndShow(new SlabbedSettingsScreen()));
+            client.schedule(() -> client.setScreenAndShow(new SlabbedSettingsScreen()));
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.slabbed.test;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.slabbed.Slabbed;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.test.support.TestConnections;
@@ -30,8 +31,7 @@ import net.minecraft.client.input.KeyEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Settings draft, persistence, world reload and server-owned controls.
- */
+/** Settings draft, command entry, persistence, world reload and server-owned controls. */
 public final class SlabbedSettingsScreenClientGameTest implements FabricClientGameTest {
 
     private static final String CLIENT_GAMETEST_PASS =
@@ -42,8 +42,7 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
         SlabbedConfig restore = SlabbedConfig.setActiveForTesting(
                 SlabbedConfig.withPotSeat(SlabbedConfig.PotSeat.FLUSH));
         try {
-            // Open exactly the way the shipped command does.
-            ctx.runOnClient(client -> client.execute(() -> client.setScreenAndShow(new SlabbedSettingsScreen())));
+            ctx.runOnClient(client -> client.setScreenAndShow(new SlabbedSettingsScreen()));
             ctx.waitFor(client -> client.gui.screen() instanceof SlabbedSettingsScreen, 400);
 
             ctx.waitTicks(4);
@@ -92,7 +91,7 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
             });
 
             // Reopen, cycle, and press Done: now it is applied AND persisted.
-            ctx.runOnClient(client -> client.execute(() -> client.setScreenAndShow(new SlabbedSettingsScreen())));
+            ctx.runOnClient(client -> client.setScreenAndShow(new SlabbedSettingsScreen()));
             ctx.waitFor(client -> client.gui.screen() instanceof SlabbedSettingsScreen, 400);
             ctx.runOnClient(client -> {
                 press(button(client, "slabbed.settings.pot_seat"));
@@ -118,6 +117,13 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                     throw new AssertionError("Lost pending block selection on resize");
                 }
                 press(button(client, "gui.back"));
+            });
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("slabbed-advanced");
+            ctx.runOnClient(client -> press(button(client, "slabbed.settings.help")));
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("slabbed-help");
+            ctx.runOnClient(client -> {
                 press(button(client, "gui.done"));
             });
             ctx.waitFor(client -> !(client.gui.screen() instanceof SlabbedSettingsScreen), 400);
@@ -155,12 +161,28 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
         }
     }
 
+    private static void verifyChatEntry(ClientGameTestContext ctx, String command) {
+        ctx.waitFor(client -> client.gui.screen() == null, 200);
+        ctx.getInput().pressKey(InputConstants.KEY_T);
+        ctx.waitForScreen(net.minecraft.client.gui.screens.ChatScreen.class);
+        ctx.getInput().typeChars(command);
+        ctx.getInput().pressKey(InputConstants.KEY_RETURN);
+        ctx.waitForScreen(SlabbedSettingsScreen.class);
+        ctx.waitTicks(3);
+        ctx.runOnClient(client -> press(button(client, "slabbed.settings.stacking")));
+        ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        ctx.waitFor(client -> client.gui.screen() == null, 200);
+        if (SlabbedConfig.get().automaticSlabStacking()) throw new AssertionError("Escape saved a placement rule");
+    }
+
     private static void verifyReopen(ClientGameTestContext ctx) {
         TestWorldSave save;
         BlockPos target;
         try (var world = ctx.worldBuilder().setUseConsistentSettings(true).create()) {
             TestConnections.waitForChunksDownload(world);
             save = world.getWorldSave();
+            verifyChatEntry(ctx, "/slabdy settings");
+            verifyChatEntry(ctx, "/slabbed settings");
             target = world.getServer().computeOnServer(server -> {
                 var player = server.getPlayerList().getPlayers().getFirst();
                 var level = server.overworld();
@@ -225,11 +247,19 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                             if (button(client, "slabbed.settings.stacking").active) {
                                 throw new AssertionError("Server rule is editable");
                             }
+                        });
+                        ctx.waitTicks(3);
+                        ctx.takeScreenshot(rules.onlySelected() ? "slabbed-locked" : "slabbed-locked-mixing");
+                        ctx.runOnClient(client -> {
                             press(button(client, "slabbed.settings.advanced"));
                             press(button(client, "slabbed.settings.exceptions"));
                             if (button(client, rules.onlySelected() ? "slabbed.settings.include" : "slabbed.settings.exclude").active) {
                                 throw new AssertionError("Server selection is editable");
                             }
+                        });
+                        ctx.waitTicks(3);
+                        ctx.takeScreenshot(rules.onlySelected() ? "slabbed-server-list" : "slabbed-server-default");
+                        ctx.runOnClient(client -> {
                             press(button(client, "gui.back"));
                             press(button(client, "slabbed.settings.controls"));
                             if (!button(client, "slabbed.settings.pause").active) {
