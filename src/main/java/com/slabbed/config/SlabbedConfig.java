@@ -8,14 +8,42 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.state.BlockState;
+
 import java.io.IOException;
+import java.util.Set;
+import java.util.HashSet;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
 /** Only placement reads this policy. A saved height never depends on a later setting (LAW.md). */
 public record SlabbedConfig(PotSeat potSeat, boolean automaticSlabStacking, boolean lowerFullBlocks,
-                            boolean mixedSlabs, boolean pourAbove) {
+                            boolean mixedSlabs, boolean pourAbove, boolean onlySelected,
+                            Set<Identifier> selectedBlocks) {
+    public static final int MAX_SELECTION = 16384;
+
+    public SlabbedConfig {
+        selectedBlocks = Set.copyOf(selectedBlocks);
+        // Identifiers are ASCII. Reserve space for framing in the clientbound packet.
+        if (selectedBlocks.size() > MAX_SELECTION
+                || selectedBlocks.stream().anyMatch(id -> id.toString().length() > 32767)
+                || selectedBlocks.stream().mapToLong(id -> id.toString().length() + 3L).sum() > 900_000) {
+            throw new IllegalArgumentException("Selection exceeds the placement rules packet limit");
+        }
+    }
+
+    public SlabbedConfig withSelection(boolean include, Set<Identifier> ids) {
+        return new SlabbedConfig(potSeat, automaticSlabStacking, lowerFullBlocks, mixedSlabs, pourAbove, include, ids);
+    }
+
+    public boolean adjusts(BlockState placed) {
+        if (selectedBlocks.isEmpty()) return !onlySelected;
+        return onlySelected == selectedBlocks.contains(BuiltInRegistries.BLOCK.getKey(placed.getBlock()));
+    }
+
     public enum PotSeat { FLUSH, VANILLA_FLOAT }
 
     public static final String POT_SEAT_SHIPPED_DEFAULT = "FLUSH";
@@ -52,27 +80,27 @@ public record SlabbedConfig(PotSeat potSeat, boolean automaticSlabStacking, bool
     }
 
     public SlabbedConfig withSeat(PotSeat seat) {
-        return new SlabbedConfig(seat, automaticSlabStacking, lowerFullBlocks, mixedSlabs, pourAbove);
+        return new SlabbedConfig(seat, automaticSlabStacking, lowerFullBlocks, mixedSlabs, pourAbove, onlySelected, selectedBlocks);
     }
 
     public SlabbedConfig withAutomaticSlabStacking(boolean enabled) {
-        return new SlabbedConfig(potSeat, enabled, lowerFullBlocks, mixedSlabs, pourAbove);
+        return new SlabbedConfig(potSeat, enabled, lowerFullBlocks, mixedSlabs, pourAbove, onlySelected, selectedBlocks);
     }
 
     public SlabbedConfig withFullBlocks(boolean enabled) {
-        return new SlabbedConfig(potSeat, automaticSlabStacking, enabled, mixedSlabs, pourAbove);
+        return new SlabbedConfig(potSeat, automaticSlabStacking, enabled, mixedSlabs, pourAbove, onlySelected, selectedBlocks);
     }
 
     public SlabbedConfig withMixing(boolean enabled) {
-        return new SlabbedConfig(potSeat, automaticSlabStacking, lowerFullBlocks, enabled, pourAbove);
+        return new SlabbedConfig(potSeat, automaticSlabStacking, lowerFullBlocks, enabled, pourAbove, onlySelected, selectedBlocks);
     }
 
     public SlabbedConfig withPourAbove(boolean enabled) {
-        return new SlabbedConfig(potSeat, automaticSlabStacking, lowerFullBlocks, mixedSlabs, enabled);
+        return new SlabbedConfig(potSeat, automaticSlabStacking, lowerFullBlocks, mixedSlabs, enabled, onlySelected, selectedBlocks);
     }
 
     public static SlabbedConfig defaults() {
-        return new SlabbedConfig(PotSeat.valueOf(POT_SEAT_SHIPPED_DEFAULT), true, true, true, true);
+        return new SlabbedConfig(PotSeat.valueOf(POT_SEAT_SHIPPED_DEFAULT), true, true, true, true, false, Set.of());
     }
 
     static Path configFile() {
@@ -95,8 +123,15 @@ public record SlabbedConfig(PotSeat potSeat, boolean automaticSlabStacking, bool
             JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
             if (root.get("formatVersion").getAsInt() != FORMAT_VERSION) return defaults();
             PotSeat seat = root.has("potSeat") ? PotSeat.valueOf(root.get("potSeat").getAsString()) : defaults().potSeat();
+            Set<Identifier> ids = new HashSet<>();
+            if (root.has("selectedBlocks")) {
+                for (var element : root.getAsJsonArray("selectedBlocks")) {
+                    ids.add(Identifier.parse(element.getAsString()));
+                }
+            }
             return new SlabbedConfig(seat, enabled(root, "automaticSlabStacking"),
-                    enabled(root, "lowerFullBlocks"), enabled(root, "mixedSlabs"), enabled(root, "pourAbove"));
+                    enabled(root, "lowerFullBlocks"), enabled(root, "mixedSlabs"), enabled(root, "pourAbove"),
+                    root.has("onlySelected") && root.get("onlySelected").getAsBoolean(), ids);
         } catch (IOException | RuntimeException exception) {
             Slabbed.LOGGER.warn("[slabbed] config unreadable; using defaults");
             return defaults();
@@ -124,6 +159,10 @@ public record SlabbedConfig(PotSeat potSeat, boolean automaticSlabStacking, bool
             root.addProperty("lowerFullBlocks", config.lowerFullBlocks);
             root.addProperty("mixedSlabs", config.mixedSlabs);
             root.addProperty("pourAbove", config.pourAbove);
+            root.addProperty("onlySelected", config.onlySelected);
+            var ids = new com.google.gson.JsonArray();
+            config.selectedBlocks.stream().map(Identifier::toString).sorted().forEach(ids::add);
+            root.add("selectedBlocks", ids);
             Path directory = file.toAbsolutePath().getParent();
             Files.createDirectories(directory);
             temporary = Files.createTempFile(directory, "slabbed-", ".tmp");

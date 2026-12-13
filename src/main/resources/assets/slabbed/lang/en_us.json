@@ -101,5 +101,20 @@
   "slabbed.settings.waterlog": "Waterlog",
   "slabbed.settings.locked": "The server sets these rules. Owners can edit config/slabbed.json.",
   "slabbed.settings.save_error": "Couldn’t save. Your previous settings are still active.",
-  "slabbed.settings.local_only": "This server hasn’t shared all its rules. Unconfirmed values show defaults."
+  "slabbed.settings.local_only": "This server hasn’t shared all its rules. Unconfirmed values show defaults.",
+  "slabbed.settings.exceptions": "Manage block exceptions",
+  "slabbed.settings.search": "Search blocks or mod IDs",
+  "slabbed.settings.selected": "Selected (%s)",
+  "slabbed.settings.chosen": "Selected",
+  "slabbed.settings.unchosen": "Unselected",
+  "slabbed.settings.missing": "Unavailable",
+  "slabbed.settings.include": "Only include selected blocks",
+  "slabbed.settings.exclude": "Exclude selected blocks",
+  "slabbed.settings.include.tip": "Only selected blocks get automatic height adjustments. An empty list turns them all off.",
+  "slabbed.settings.exclude.tip": "Selected blocks keep their normal grid height.",
+  "slabbed.settings.none": "No matching blocks",
+  "slabbed.settings.clear": "Clear list",
+  "slabbed.settings.limit": "Selection full",
+  "slabbed.settings.prev": "‹",
+  "slabbed.settings.next": "›"
 }

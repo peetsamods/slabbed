@@ -172,12 +172,12 @@ public final class LandingResolver {
     /** Applies while placing a slab on a support. Same-cell merges retain the existing height. */
     public static boolean keepGridHeight(BlockGetter world, BlockState support, Direction face,
                                          BlockPos target, BlockState placed) {
+        if (placed.getBlock() instanceof SlabBlock && placed.getValue(SlabBlock.TYPE) == SlabType.DOUBLE) return false;
+        SlabbedConfig rules = SlabbedConfig.effective(world);
+        if (!rules.adjusts(placed)) return !compatOwnsFinalStateAt(world, target, placed);
         if (face != Direction.UP || !(support.getBlock() instanceof SlabBlock
                 || SlabSupport.isTaggedSlab(support))) return false;
-        SlabbedConfig rules = SlabbedConfig.effective(world);
-        if (placed.getBlock() instanceof SlabBlock) {
-            return placed.getValue(SlabBlock.TYPE) != SlabType.DOUBLE && !rules.automaticSlabStacking();
-        }
+        if (placed.getBlock() instanceof SlabBlock) return !rules.automaticSlabStacking();
         return !rules.lowerFullBlocks() && placed.isCollisionShapeFullBlock(world, target);
     }
 
@@ -247,6 +247,7 @@ public final class LandingResolver {
         if (world == null || target == null || finalState == null
                 || !Double.isFinite(flushDy)
                 || !finalState.is(Blocks.FLOWER_POT)
+                || !SlabbedConfig.effective(world).adjusts(finalState)
                 || SlabbedConfig.effective(world).potSeat() != SlabbedConfig.PotSeat.VANILLA_FLOAT) {
             return flushDy;
         }

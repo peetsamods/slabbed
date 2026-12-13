@@ -30,11 +30,23 @@ public record PlacementRulesPayload(SlabbedConfig rules) implements CustomPacket
         buf.writeBoolean(rules.lowerFullBlocks());
         buf.writeBoolean(rules.mixedSlabs());
         buf.writeBoolean(rules.pourAbove());
+        buf.writeBoolean(rules.onlySelected());
+        buf.writeVarInt(rules.selectedBlocks().size());
+        rules.selectedBlocks().forEach(buf::writeIdentifier);
     }
 
     private static PlacementRulesPayload read(RegistryFriendlyByteBuf buf) {
         return new PlacementRulesPayload(new SlabbedConfig(buf.readEnum(SlabbedConfig.PotSeat.class),
-                buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean()));
+                buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(),
+                buf.readBoolean(), readSelection(buf)));
+    }
+
+    private static java.util.Set<Identifier> readSelection(RegistryFriendlyByteBuf buf) {
+        int count = buf.readVarInt();
+        if (count < 0 || count > SlabbedConfig.MAX_SELECTION) throw new IllegalArgumentException("Invalid block count");
+        var ids = new java.util.HashSet<Identifier>();
+        for (int i = 0; i < count; i++) ids.add(buf.readIdentifier());
+        return ids;
     }
 
     @Override

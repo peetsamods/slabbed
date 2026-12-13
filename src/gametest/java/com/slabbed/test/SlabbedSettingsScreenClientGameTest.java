@@ -101,6 +101,23 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                 press(button(client, "slabbed.settings.water"));
                 press(button(client, "slabbed.settings.advanced"));
                 press(button(client, "slabbed.settings.full"));
+                press(button(client, "slabbed.settings.exceptions"));
+            });
+            ctx.getInput().typeChars("minecraft:oak_slab");
+            ctx.waitTicks(3);
+            ctx.runOnClient(client -> {
+                press(button(client, "block.minecraft.oak_slab"));
+                press(button(client, "slabbed.settings.exclude"));
+            });
+            ctx.getInput().resizeWindow(1024, 680);
+            ctx.waitTicks(4);
+            ctx.takeScreenshot("slabbed-exceptions");
+            ctx.runOnClient(client -> {
+                if (!button(client, "block.minecraft.oak_slab").getMessage().getString()
+                        .contains(Component.translatable("slabbed.settings.chosen").getString())) {
+                    throw new AssertionError("Lost pending block selection on resize");
+                }
+                press(button(client, "gui.back"));
                 press(button(client, "gui.done"));
             });
             ctx.waitFor(client -> !(client.gui.screen() instanceof SlabbedSettingsScreen), 400);
@@ -114,6 +131,10 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                 }
                 if (SlabbedConfig.get().lowerFullBlocks() || SlabbedConfig.get().mixedSlabs()
                         || SlabbedConfig.get().pourAbove()) throw new AssertionError("Lost advanced rules");
+                if (!SlabbedConfig.get().onlySelected() || !SlabbedConfig.get().selectedBlocks().equals(
+                        java.util.Set.of(net.minecraft.resources.Identifier.parse("minecraft:oak_slab")))) {
+                    throw new AssertionError("Lost block policy on Done");
+                }
                 Path file = FabricLoader.getInstance().getConfigDir().resolve("slabbed.json");
                 if (!Files.exists(file)) {
                     throw new AssertionError("pressing Done must persist the setting, but no config file was "
@@ -188,7 +209,8 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
         var properties = new java.util.Properties();
         properties.setProperty("server-ip", "127.0.0.1");
         try {
-            for (var rules : java.util.List.of(local.withFullBlocks(false), local.withMixing(false))) {
+            for (var rules : java.util.List.of(local.withFullBlocks(false).withSelection(true,
+                    java.util.Set.of(net.minecraft.resources.Identifier.parse("missing:brick"))), local.withMixing(false))) {
                 try (var server = ctx.worldBuilder().setUseConsistentSettings(true).createServer(properties)) {
                     server.runOnServer(instance -> SlabbedConfig.setActiveForTesting(rules));
                     try (var connection = server.connect()) {
@@ -203,6 +225,12 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                             if (button(client, "slabbed.settings.stacking").active) {
                                 throw new AssertionError("Server rule is editable");
                             }
+                            press(button(client, "slabbed.settings.advanced"));
+                            press(button(client, "slabbed.settings.exceptions"));
+                            if (button(client, rules.onlySelected() ? "slabbed.settings.include" : "slabbed.settings.exclude").active) {
+                                throw new AssertionError("Server selection is editable");
+                            }
+                            press(button(client, "gui.back"));
                             press(button(client, "slabbed.settings.controls"));
                             if (!button(client, "slabbed.settings.pause").active) {
                                 throw new AssertionError("Server locked a personal preference");

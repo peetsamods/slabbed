@@ -1644,6 +1644,7 @@ public abstract class BlockItemPlacementIntentMixin {
         BlockPos clicked = context.getClickedPos();
         BlockState clickedState = level.getBlockState(clicked);
         Direction face = context.getClickedFace();
+        if (!com.slabbed.config.SlabbedConfig.effective(level).adjusts(self.getBlock().defaultBlockState())) return;
         double clickedDy = SlabSupport.getYOffset(level, clicked, clickedState);
         if (Double.isFinite(clickedDy) && clickedDy < -1.0e-6d) {   // clicked a lowered surface, any depth
             if (face.getAxis().isHorizontal()) {

@@ -76,6 +76,37 @@ public final class SlabStackingOptionTest {
         helper.succeed();
     }
 
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void exceptionsFilterNewPlacementsOnly(GameTestHelper helper) {
+        var ids = java.util.Set.of(net.minecraft.resources.Identifier.parse("minecraft:stone"),
+                net.minecraft.resources.Identifier.parse("minecraft:oak_slab"));
+        var old = SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults().withSelection(false, ids));
+        var level = helper.getLevel();
+        boolean frozen = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            var excluded = placeOnBottomSlab(helper, Items.STONE, 1);
+            assertDy(helper, level, excluded, 0.0);
+            assertDy(helper, level, placeOnBottomSlab(helper, Items.OAK_SLAB, 3), 0.0);
+            var lowered = placeOnBottomSlab(helper, Items.GLASS, 5);
+            assertDy(helper, level, lowered, -0.5);
+            SlabbedConfig.setActiveForTesting(SlabbedConfig.get().withSelection(true, ids));
+            assertDy(helper, level, placeOnBottomSlab(helper, Items.STONE, 7), -0.5);
+            assertDy(helper, level, placeOnBottomSlab(helper, Items.GLASS, 9), 0.0);
+            level.removeBlock(lowered.below(), false);
+            assertDy(helper, level, lowered, -0.5);
+            assertDy(helper, level, excluded, 0.0);
+            var merge = bottomSlab(helper, 11);
+            placeTop(helper, Items.STONE_SLAB, merge, merge.getY() + 0.5);
+            helper.assertTrue(level.getBlockState(merge).getValue(SlabBlock.TYPE) == SlabType.DOUBLE,
+                    "An excluded slab must still merge with its other half");
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = frozen;
+            SlabbedConfig.setActiveForTesting(old);
+        }
+        helper.succeed();
+    }
+
     private static BlockPos placeOnBottomSlab(GameTestHelper helper, Item item, int x) {
         BlockPos support = bottomSlab(helper, x);
         placeTop(helper, item, support, support.getY() + 0.5d);

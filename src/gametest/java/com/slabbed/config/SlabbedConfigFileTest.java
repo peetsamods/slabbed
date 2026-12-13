@@ -28,7 +28,9 @@ public final class SlabbedConfigFileTest {
     public void placementRulesSurviveSyncAndFailedSave(GameTestHelper helper) {
         SlabbedConfig before = SlabbedConfig.get();
         SlabbedConfig rules = SlabbedConfig.withPotSeat(SlabbedConfig.PotSeat.VANILLA_FLOAT)
-                .withFullBlocks(false).withPourAbove(false).withMixing(false);
+                .withFullBlocks(false).withPourAbove(false).withMixing(false)
+                .withSelection(true, java.util.Set.of(net.minecraft.resources.Identifier.parse("missing:brick"),
+                        net.minecraft.resources.Identifier.parse("minecraft:stone")));
         var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
         Path path = null;
         try {

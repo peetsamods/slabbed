@@ -17,6 +17,16 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Blocks;
 
 import java.util.function.Supplier;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 
 /** A single draft survives navigation and window changes until the player saves or cancels. */
 public final class SlabbedSettingsScreen extends Screen {
@@ -75,6 +85,10 @@ public final class SlabbedSettingsScreen extends Screen {
         bodyX = left + (compact ? 10 : 124);
         bodyWidth = right - bodyX - 18;
         bodyTop = top + (compact ? 68 : 49);
+        if (picking) {
+            picker();
+            return;
+        }
         navigation();
         rows = LinearLayout.vertical().spacing(5);
         buildRows();
@@ -107,6 +121,11 @@ public final class SlabbedSettingsScreen extends Screen {
         switch (page) {
             case BUILDING -> building();
             case ADVANCED -> {
+                action(label("exceptions").copy().append("   ·   " + draft.selectedBlocks().size()), b -> {
+                    picking = true;
+                    rebuildWidgets();
+                    setFocused(search);
+                });
                 option("full", Illustration.BLOCK, () -> draft.lowerFullBlocks(),
                         () -> draft = draft.withFullBlocks(!draft.lowerFullBlocks()));
                 stacking();
@@ -233,6 +252,11 @@ public final class SlabbedSettingsScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (picking) {
+            picking = false;
+            rebuildWidgets();
+            return;
+        }
         minecraft.gui.setScreen(parent);
     }
 
@@ -255,19 +279,167 @@ public final class SlabbedSettingsScreen extends Screen {
         g.fill(left + 10, top + 38, left + 42, top + 39, GOLD);
         g.blit(LOGO, left + 10, top + 7, left + 36, top + 33, 0, 1, 0, 1);
         g.text(font, label("brand").copy().withStyle(net.minecraft.ChatFormatting.BOLD), left + 44, top + 9, INK);
-        g.text(font, label("tagline"), left + 44, top + 22, GOLD);
-        if (saveFailed) {
+        g.text(font, label(picking ? selectionFull ? "limit" : "exceptions" : "tagline"), left + 44, top + 22, GOLD);
+        if (saveFailed && !picking) {
             g.fill(left + 43, top + 20, right - 4, top + 34, 0xff213951);
             g.text(font, fit(label("save_error"), right - left - 48), left + 44, top + 22, 0xffffb097);
         }
         if (!saveFailed && font.width(VERSION) + 166 < right - left) {
             g.text(font, VERSION, right - 12 - font.width(VERSION), top + 15, MUTED);
         }
-        if (!compact) {
+        if (!compact && !picking) {
             g.fill(left + 2, top + 39, bodyX - 11, bottom - 34, 0x52061121);
             g.fill(bodyX - 11, top + 39, bodyX - 10, bottom - 34, 0xff344c64);
         }
         g.fill(left + 2, bottom - 35, right - 2, bottom - 34, 0xff39536c);
+    }
+
+    private boolean picking, selectedOnly, selectionFull;
+    private int resultPage, pages;
+    private String query = "";
+    private EditBox search;
+    private final Map<Identifier, Entry> blocks = new TreeMap<>();
+
+    private record Entry(Identifier id, Block block, Component name, String mod) {
+        boolean matches(String term) {
+            return id.toString().contains(term) || name.getString().toLowerCase(Locale.ROOT).contains(term)
+                    || mod.toLowerCase(Locale.ROOT).contains(term);
+        }
+    }
+
+    private void picker() {
+        if (blocks.isEmpty()) {
+            for (var id : BuiltInRegistries.BLOCK.keySet()) {
+                Block block = BuiltInRegistries.BLOCK.getValue(id);
+                if (block.asItem() == Items.AIR) continue;
+                String mod = FabricLoader.getInstance().getModContainer(id.getNamespace())
+                        .map(m -> m.getMetadata().getName()).orElse(id.getNamespace());
+                blocks.put(id, new Entry(id, block, block.getName(), mod));
+            }
+        }
+        for (var id : draft.selectedBlocks()) {
+            blocks.putIfAbsent(id, new Entry(id, null, Component.literal(id.toString()), label("missing").getString()));
+        }
+        int x = left + 10, y = top + 45, w = right - left - 20;
+        int side = Math.min(118, w / 3);
+        boolean include = draft.onlySelected();
+        var mode = addRenderableWidget(new Action(x, y, w - side - 5, label(include ? "include" : "exclude"),
+                Style.ACTION, include, b -> {
+                    draft = draft.withSelection(!include, draft.selectedBlocks());
+                    rebuildWidgets();
+                    setFocused(children().getFirst());
+                }));
+        mode.active = !locked;
+        mode.setTooltip(Tooltip.create(label(locked ? "locked" : include ? "include.tip" : "exclude.tip")));
+        addRenderableWidget(new Action(right - 10 - side, y, side, label("selected", draft.selectedBlocks().size()),
+                Style.TAB, selectedOnly, b -> {
+                    selectedOnly = !selectedOnly;
+                    resultPage = 0;
+                    rebuildWidgets();
+                    setFocused(children().get(1));
+                }));
+        search = addRenderableWidget(new EditBox(font, x + 1, y + 26, w - 2, 19, label("search")));
+        search.setMaxLength(128);
+        search.setHint(label("search"));
+        search.setValue(query);
+        search.setResponder(text -> {
+            int caret = search.getCursorPosition();
+            query = text;
+            resultPage = 0;
+            rebuildWidgets();
+            search.moveCursorTo(Math.min(caret, text.length()), false);
+            setFocused(search);
+        });
+        String term = query.strip().toLowerCase(Locale.ROOT);
+        List<Entry> matches = blocks.values().stream()
+                .filter(e -> !selectedOnly && e.block != null || draft.selectedBlocks().contains(e.id))
+                .filter(e -> e.matches(term)).toList();
+        int capacity = Math.max(1, (bottom - 38 - (y + 50)) / 27);
+        pages = Math.max(1, Math.ceilDiv(matches.size(), capacity));
+        resultPage = Math.min(resultPage, pages - 1);
+        int start = resultPage * capacity;
+        int first = children().size();
+        for (int i = start; i < Math.min(matches.size(), start + capacity); i++) {
+            var row = addRenderableWidget(new BlockRow(matches.get(i), x, y + 50 + 27 * (i - start), w,
+                    first + i - start));
+            row.active = !locked;
+        }
+        if (matches.isEmpty()) {
+            var message = label("none");
+            addRenderableWidget(new net.minecraft.client.gui.components.StringWidget(
+                    x, y + 50, w, 23, message.copy().withColor(GOLD), font));
+        }
+        int footer = bottom - 28;
+        int edge = Math.min(85, (w - 120) / 2);
+        if (!locked) addRenderableWidget(new Action(x, footer, edge, label("clear"), Style.QUIET, false, b -> {
+            draft = draft.withSelection(false, java.util.Set.of());
+            selectedOnly = selectionFull = false;
+            resultPage = 0;
+            rebuildWidgets();
+        }));
+        int mid = x + w / 2;
+        addRenderableWidget(new Action(mid - 58, footer, 26, label("prev"), Style.ACTION, false,
+                b -> changePage(-1))).active = resultPage > 0;
+        addRenderableWidget(new net.minecraft.client.gui.components.StringWidget(mid - 32, footer, 64, 21,
+                Component.literal((resultPage + 1) + " / " + pages).withColor(MUTED), font));
+        addRenderableWidget(new Action(mid + 32, footer, 26, label("next"), Style.ACTION, false,
+                b -> changePage(1))).active = resultPage + 1 < pages;
+        addRenderableWidget(new Action(right - 10 - edge, footer, edge, CommonComponents.GUI_BACK,
+                Style.PRIMARY, false, b -> onClose()));
+    }
+
+    private void changePage(int step) {
+        resultPage = Math.clamp(resultPage + step, 0, pages - 1);
+        rebuildWidgets();
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        if (picking && vertical != 0) {
+            changePage(vertical > 0 ? -1 : 1);
+            return true;
+        }
+        return super.mouseScrolled(x, y, horizontal, vertical);
+    }
+
+    private final class BlockRow extends Button {
+        private final Entry entry;
+        private final boolean selected;
+        private final ItemStack icon;
+
+        BlockRow(Entry e, int x, int y, int w, int index) {
+            super(x, y, w, 25, e.name, b -> {
+                var ids = new HashSet<>(draft.selectedBlocks());
+                if (!ids.remove(e.id)) ids.add(e.id);
+                try {
+                    draft = draft.withSelection(draft.onlySelected(), ids);
+                    selectionFull = false;
+                } catch (IllegalArgumentException limit) {
+                    selectionFull = true;
+                }
+                rebuildWidgets();
+                SlabbedSettingsScreen.this.setFocused(children().get(Math.min(index, children().size() - 1)));
+            }, DEFAULT_NARRATION);
+            entry = e;
+            selected = draft.selectedBlocks().contains(e.id);
+            icon = e.block == null || minecraft.level == null ? null : new ItemStack(e.block.asItem());
+            setMessage(e.name.copy().append(" · " + e.mod + " · ").append(label(selected ? "chosen" : "unchosen")));
+            setTooltip(Tooltip.create(getMessage().copy().append("\n" + e.id)));
+        }
+
+        @Override
+        protected void extractContents(GuiGraphicsExtractor g, int mx, int my, float delta) {
+            int x = getX(), y = getY(), w = getWidth();
+            g.fill(x, y, x + w, y + 25, selected ? 0xff294f69 : 0xff22394e);
+            g.outline(x, y, w, 25, isHoveredOrFocused() ? INK : selected ? SKY : 0xff405a73);
+            if (icon != null) g.item(icon, x + 5, y + 4);
+            else if (entry.block != null) preview.draw(g, entry.block.defaultBlockState(), x + 13, y + 18, 12);
+            else g.text(font, "?", x + 10, y + 8, GOLD);
+            g.text(font, fit(entry.name, w - 55), x + 28, y + 3, INK);
+            g.text(font, fit(Component.literal(entry.mod + "  ·  " + entry.id), w - 55), x + 28, y + 14, MUTED);
+            g.outline(x + w - 19, y + 7, 11, 11, selected ? GOLD : MUTED);
+            if (selected) g.fill(x + w - 16, y + 10, x + w - 11, y + 15, GOLD);
+        }
     }
 
     private final class Action extends Button {
