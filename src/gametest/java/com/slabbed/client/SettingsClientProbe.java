@@ -202,10 +202,10 @@ public final class SettingsClientProbe implements ClientModInitializer {
                 require(client.getServer() == null && local.equals(SlabbedConfig.get())
                                 && INITIAL.equals(SlabbedConfig.effective(client.world)),
                         "The guest must receive the remote rules and keep its local settings");
-                client.setScreen(new SlabbedSettingsScreen());
-                verifyStacking(client, ScreenTexts.OFF);
+                client.getNetworkHandler().sendChatCommand("slabdy settings");
                 phase = 3;
-            } else if (phase == 3) {
+            } else if (phase == 3 && client.currentScreen instanceof SlabbedSettingsScreen) {
+                verifyStacking(client, ScreenTexts.OFF);
                 screenshot(client, "server-rules-locked");
                 marker("guest-initial");
                 phase = 4;
@@ -215,13 +215,18 @@ public final class SettingsClientProbe implements ClientModInitializer {
                 require(find(client.currentScreen, ButtonWidget.class, "slabbed.settings.pause").active,
                         "The local pause-menu preference must be editable");
                 press(client.currentScreen, "gui.done");
-                marker("guest-updated");
+                client.getNetworkHandler().sendChatCommand("slabbed settings");
                 phase = 5;
-            } else if (phase == 5 && marked("host-placed")) {
+            } else if (phase == 5 && client.currentScreen instanceof SlabbedSettingsScreen) {
+                verifyStacking(client, ScreenTexts.ON);
+                press(client.currentScreen, "gui.done");
+                marker("guest-updated");
+                phase = 6;
+            } else if (phase == 6 && marked("host-placed")) {
                 client.world.disconnect();
                 client.disconnect();
-                phase = 6;
-            } else if (phase == 6 && client.world == null && !SlabbedConfig.receivedServerRules()) {
+                phase = 7;
+            } else if (phase == 7 && client.world == null && !SlabbedConfig.receivedServerRules()) {
                 require(local.equals(SlabbedConfig.get()), "The server must not overwrite local rules");
                 marker("guest-disconnected");
                 return true;

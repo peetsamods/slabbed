@@ -3,6 +3,7 @@ package com.slabbed.client.model;
 import com.slabbed.mixed.MixedSlabEntity;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import net.fabricmc.fabric.api.blockview.v2.FabricBlockView;
 import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
@@ -22,7 +23,8 @@ public final class MixedSlabModel extends WrapperBakedModel {
     @Override
     public void emitBlockQuads(QuadEmitter emitter, BlockRenderView view, BlockState state,
                                BlockPos pos, Supplier<Random> random, Predicate<Direction> cullTest) {
-        if (!(view.getBlockEntityRenderData(pos) instanceof MixedSlabEntity.Materials materials)) {
+        FabricBlockView renderView = view;
+        if (!(renderView.getBlockEntityRenderData(pos) instanceof MixedSlabEntity.Materials materials)) {
             wrapped.emitBlockQuads(emitter, view, state, pos, random, cullTest);
             return;
         }

@@ -761,7 +761,6 @@ loom {
             source sourceSets.gametest
             runDir "build/run/mixed-slab-client-probe"
             property "slabbed.mixedSlabClientProbe", "true"
-            property "slabbed.frozenDy", "true"
         }
     }
 }
