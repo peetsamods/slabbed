@@ -18,6 +18,7 @@
     "client": [
       "com.slabbed.test.AttachmentRemeshProbe",
       "com.slabbed.test.MixedSlabClientProbe",
+      "com.slabbed.client.SettingsClientProbe",
       "com.slabbed.test.ExtendedDepthClientProbe",
       "com.slabbed.test.Mc1211GoblinRouteClientEntrypoint",
       "com.slabbed.test.KeepOnlyReopenProbe"

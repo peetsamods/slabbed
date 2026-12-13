@@ -90,6 +90,16 @@ exclusion can leave a manifest advertising a class the archive no longer has. Th
 | --- | --- |
 | `com/slabbed/Slabbed` | Mod entrypoint (`fabric.mod.json` `main`). |
 | `com/slabbed/client/SlabbedClient` | Client entrypoint (`fabric.mod.json` `client`). |
+| `com/slabbed/client/IssueReport` | Reviewed report text and bounded GitHub draft link. |
+| `com/slabbed/client/IssueReportClient` | Menu entrypoints and access to the report screen. |
+| `com/slabbed/client/IssueReportPlacement` | Fits menu buttons beside the existing controls. |
+| `com/slabbed/client/IssueReportPreferences` | Remembers the optional pause-menu report entry. |
+| `com/slabbed/client/IssueReportScreen` | Editable local draft and review screen. |
+| `com/slabbed/client/IssueReportSession` | Requires review before any browser or clipboard action. |
+| `com/slabbed/client/SlabPreview` | Small previews render the configured block models. |
+| `com/slabbed/client/SlabbedModMenu` | Optional Mod Menu entrypoint for Slabbed settings. |
+| `com/slabbed/client/SlabbedRows` | Scrollable rows used by the settings and reporting screens. |
+| `com/slabbed/client/SlabbedSettingsScreen` | Building settings, block exceptions, controls, Help and About. |
 | `com/slabbed/config/SlabbedConfig` | Stores placement preferences separately from recorded block heights (LAW.md). |
 | `com/slabbed/client/ManualDyKeybind` | Registers optional Raise and Lower keys and sends single-step requests to supported servers. |
 | `com/slabbed/network/ManualDyAdjustPayload` | Validated request for one signed half-step on a specific placed block. |
