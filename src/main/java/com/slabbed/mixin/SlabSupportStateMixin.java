@@ -1,18 +1,18 @@
 package com.slabbed.mixin;
 
 import com.slabbed.util.SlabSupport;
+import com.slabbed.util.FenceCeilingConnection;
 import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.ShapeContext;
 import net.minecraft.block.SideShapeType;
-import net.minecraft.block.SlabBlock;
 import net.minecraft.block.TorchBlock;
 import net.minecraft.block.WallTorchBlock;
+import net.minecraft.entity.EntityType;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
 import net.minecraft.world.BlockView;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -85,37 +85,17 @@ public abstract class SlabSupportStateMixin {
         return block instanceof TorchBlock && !(block instanceof WallTorchBlock);
     }
 
-    /**
-     * Builds the torch comfort overlay in {@code slabPos}'s voxel frame, or returns
-     * {@code null} if the block above {@code slabPos} is not a lowered floor torch.
-     *
-     * <p>Torch comfort shape is voxel-relative Y=0–1 in the torch's frame. Translated
-     * to the slab's frame the comfort shape sits at Y=(1+torchDy) to (2+torchDy),
-     * so we offset {@link #SLABBED$COMFORT_TORCH_SHAPE} by {@code 1.0 + torchDy}.
-     */
-    private static VoxelShape slabbed$slabTorchComfortOverlay(BlockView world, BlockPos slabPos) {
-        if (world == null || slabPos == null) {
-            return null;
-        }
-        BlockPos abovePos = slabPos.up();
-        BlockState above = world.getBlockState(abovePos);
-        Block aboveBlock = above.getBlock();
-        if (!(aboveBlock instanceof TorchBlock) || aboveBlock instanceof WallTorchBlock) {
-            return null;
-        }
-        double torchDy = SlabSupport.getYOffset(world, abovePos, above);
-        if (torchDy >= 0.0) {
-            return null;
-        }
-        return SLABBED$COMFORT_TORCH_SHAPE.offset(0.0, 1.0 + torchDy, 0.0);
-    }
-
     // ── placement / survival support ──────────────────────────────────
 
     @Inject(method = "isSideSolid", at = @At("HEAD"), cancellable = true)
     private void slabbed$slabTopSolid(BlockView world, BlockPos pos, Direction direction, SideShapeType shapeType, CallbackInfoReturnable<Boolean> cir) {
-        BlockState self = (BlockState) (Object) this;
-        if (direction == Direction.UP && SlabSupport.isBottomSlab(self)) {
+        // Must match slabbed$slabTopSolidFullSquare's gate (canTreatAsSolidTopFace), not the
+        // narrower isBottomSlab: AbstractRedstoneGateBlock.canPlaceAbove (repeater/comparator)
+        // calls isSideSolid(UP, RIGID) -- NOT isSideSolidFullSquare -- so isBottomSlab's exclusion
+        // of Terrain-Slabs-owned states (via isSupportingSlab -> shouldSkipSlabSupport) silently
+        // made TS bottom slabs unable to host redstone gates, even though the FULL_SQUARE sibling
+        // below already correctly treated them as solid support.
+        if (direction == Direction.UP && SlabSupport.canTreatAsSolidTopFace(world, pos)) {
             cir.setReturnValue(true);
         }
     }
@@ -123,7 +103,9 @@ public abstract class SlabSupportStateMixin {
     @Inject(method = "isSideSolid", at = @At("HEAD"), cancellable = true)
     private void slabbed$ceilingSupport(BlockView world, BlockPos pos, Direction direction, SideShapeType shapeType, CallbackInfoReturnable<Boolean> cir) {
         BlockState self = (BlockState) (Object) this;
-        if (SlabSupport.isTopSlabUndersideSupport(self, direction)) {
+        if (SlabSupport.isTopSlabUndersideSupport(self, direction)
+                || (shapeType == SideShapeType.CENTER
+                && SlabSupport.isBottomLikeSlabUndersideHookSupport(self, direction))) {
             cir.setReturnValue(true);
         }
     }
@@ -139,8 +121,28 @@ public abstract class SlabSupportStateMixin {
     @Inject(method = "isSideSolidFullSquare", at = @At("HEAD"), cancellable = true)
     private void slabbed$slabTopSolidFullSquare(BlockView world, BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
         BlockState self = (BlockState) (Object) this;
-        if (direction == Direction.UP && SlabSupport.isBottomSlab(self)) {
+        if (direction == Direction.UP && SlabSupport.canTreatAsSolidTopFace(world, pos)) {
             cir.setReturnValue(true);
+        }
+    }
+
+    /**
+     * Preserve vanilla's bottom-slab mob-proofing after the full-square support
+     * override above has done its separate placement/survival job.
+     *
+     * <p>Running at RETURN makes this strictly subtractive: custom block predicates,
+     * luminance checks, and every already-false result stay false.
+     */
+    @Inject(method = "allowsSpawning", at = @At("RETURN"), cancellable = true)
+    private void slabbed$bottomSlabSpawnProofing(
+            BlockView world,
+            BlockPos pos,
+            EntityType<?> entityType,
+            CallbackInfoReturnable<Boolean> cir
+    ) {
+        BlockState self = (BlockState) (Object) this;
+        if (cir.getReturnValue() && SlabSupport.isSpawnProofBottomLikeSurface(self)) {
+            cir.setReturnValue(false);
         }
     }
 
@@ -150,7 +152,19 @@ public abstract class SlabSupportStateMixin {
                                        CallbackInfoReturnable<VoxelShape> cir) {
         BlockState self = (BlockState) (Object) this;
 
-        double yOff = SlabSupport.getYOffset(world, pos, self);
+        // RAW-SHAPE PROBE: SlabSupport is asking this block for its OWN un-offset geometry in
+        // order to decide the dy. Offsetting it here would make that decision depend on its own
+        // answer. See SlabSupport.isRawShapeProbeActive.
+        if (SlabSupport.isRawShapeProbeActive()) {
+            return;
+        }
+
+        // Fences/walls/panes now render lowered on a vanilla slab too (GH #21 model fix
+        // in OffsetBlockStateModel.emitQuads), so their outline AND raycast shape MUST
+        // follow getVisualYOffset — the old connection-block bail-out here was the mirror
+        // of the model dy=0 suppression that fix removed, and leaving it made the fence
+        // raycast/outline a phantom half a block above the visually-lowered post.
+        double yOff = SlabSupport.getVisualYOffset(world, pos, self);
         if (yOff != 0.0) {
             VoxelShape shape = cir.getReturnValue();
             if (slabbed$isLoweredFloorTorch(self, yOff)) {
@@ -168,37 +182,45 @@ public abstract class SlabSupportStateMixin {
                                        CallbackInfoReturnable<VoxelShape> cir) {
         BlockState self = (BlockState) (Object) this;
 
-        // Avoid carpet recursion: carpets have their own outline mixin and should not be offset here.
+        // RAW-SHAPE PROBE (see slabbed$offsetRaycast above and
+        // SlabSupport.isRawShapeProbeActive): hand back the block's own un-offset outline while
+        // the dy resolver is measuring where this block's top face actually is.
+        if (SlabSupport.isRawShapeProbeActive()) {
+            return;
+        }
+
+        // CARPET IS OWNED BY CarpetDyShapeMixin (client), NOT BY THIS LAYER. Both inject on an
+        // outline path that the other reaches — AbstractBlockState.getOutlineShape calls
+        // block.getOutlineShape — so with this skip removed a carpet on a bottom slab is offset
+        // TWICE and lands at -1.0. SlabbedLabFixtureTest#carpetOutlineNotDoubled pins it.
+        //
+        // The ownership is not arbitrary: AbstractBlock.getCollisionShape is
+        // "collidable ? state.getOutlineShape(world,pos) : empty" and CarpetBlock does not override
+        // getCollisionShape, so a carpet's collision box IS its outline. Offsetting it HERE would
+        // move server-side physics, which is the outline-bleeds-into-collision class this project
+        // already shipped once (26.1.2 ghost). See CarpetDyShapeMixin's javadoc for the full
+        // argument. Both layers read the same number (SlabSupport.getVisualYOffset) either way —
+        // only ONE of them may apply it.
         Block block = self.getBlock();
         if (block instanceof net.minecraft.block.CarpetBlock || block instanceof net.minecraft.block.PaleMossCarpetBlock) {
             return;
         }
 
+        double yOff = SlabSupport.getVisualYOffset(world, pos, self);
+        if (yOff == 0.0) {
+            VoxelShape shape=cir.getReturnValue();
+            VoxelShape connected=FenceCeilingConnection.outline(world,pos,self,yOff,shape);
+            if (connected!=shape) cir.setReturnValue(connected);
+            return;
+        }
+
         VoxelShape shape = cir.getReturnValue();
-        boolean changed = false;
-
-        double yOff = SlabSupport.getYOffset(world, pos, self);
-        if (yOff != 0.0) {
-            if (slabbed$isLoweredFloorTorch(self, yOff)) {
-                shape = SLABBED$COMFORT_TORCH_SHAPE;
-            }
-            shape = shape.offset(0.0, yOff, 0.0);
-            changed = true;
+        // The lowered floor torch keeps a full-height post as its OWN outline so the thin
+        // sprite stays hittable after the dy offset. The offset-aware nearest-hit raycast
+        // tests this shape directly, so no slab-side comfort union is needed.
+        if (slabbed$isLoweredFloorTorch(self, yOff)) {
+            shape = SLABBED$COMFORT_TORCH_SHAPE;
         }
-
-        // Slab + lowered floor torch comfort overlay: union the torch comfort column
-        // into the slab's outline so vanilla DDA produces a slab hit; the existing
-        // rescue mixin then retargets that hit to the torch above.
-        if (block instanceof SlabBlock) {
-            VoxelShape overlay = slabbed$slabTorchComfortOverlay(world, pos);
-            if (overlay != null) {
-                shape = VoxelShapes.union(shape, overlay);
-                changed = true;
-            }
-        }
-
-        if (changed) {
-            cir.setReturnValue(shape);
-        }
+        cir.setReturnValue(FenceCeilingConnection.outline(world,pos,self,yOff,shape.offset(0.0,yOff,0.0)));
     }
 }

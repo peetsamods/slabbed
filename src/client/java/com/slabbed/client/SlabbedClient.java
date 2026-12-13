@@ -1,17 +1,38 @@
 package com.slabbed.client;
 
 import com.slabbed.Slabbed;
+import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.PlacementRulesPayload;
+import com.slabbed.network.SlabStackingSettingPayload;
+import com.slabbed.util.SlabSupport;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.render.chunk.ChunkRendererRegion;
 
 import java.lang.reflect.InvocationTargetException;
 
 public final class SlabbedClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        SlabSupport.registerChunkRendererRegionDetector(view -> view instanceof ChunkRendererRegion);
         SlabbedModelLoadingPlugin.init();
+        SlabDependentRemeshScheduler.init();
         SlabAnchorClientSync.init();
-        com.slabbed.client.debug.BsFbLiveTraceClient.init();
+        SlabdyClientCommands.register();
+        ClientPlayConnectionEvents.INIT.register((handler, client) ->
+                SlabbedConfig.setRemote(client.getServer() == null ? SlabbedConfig.defaults() : null, false));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SlabbedConfig.setRemote(null, false));
+        ClientPlayNetworking.registerGlobalReceiver(PlacementRulesPayload.TYPE, (payload, context) -> {
+            if (context.client().getServer() == null) SlabbedConfig.setRemote(payload.rules(), true);
+        });
+        ClientPlayNetworking.registerGlobalReceiver(SlabStackingSettingPayload.TYPE, (payload, context) -> {
+            if (context.client().getServer() == null) {
+                SlabbedConfig.setRemote(SlabbedConfig.defaults().withAutomaticSlabStacking(payload.enabled()), false);
+            }
+        });
+        BetaNoticeClient.init();
         initGapFillerOverlay();
         initScreenshotCaptureService();
     }

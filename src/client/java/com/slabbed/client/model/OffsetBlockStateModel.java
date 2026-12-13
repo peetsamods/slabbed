@@ -1,4 +1,5 @@
 package com.slabbed.client.model;
+
 import com.slabbed.Slabbed;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.client.ClientDy;
@@ -6,12 +7,6 @@ import com.slabbed.util.SlabSupport;
 import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.api.renderer.v1.model.FabricBlockStateModel;
 import net.minecraft.block.BlockState;
-import net.minecraft.block.CarpetBlock;
-import net.minecraft.block.ChainBlock;
-import net.minecraft.block.FenceBlock;
-import net.minecraft.block.PaneBlock;
-import net.minecraft.block.PaleMossCarpetBlock;
-import net.minecraft.block.WallBlock;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.model.BlockModelPart;
 import net.minecraft.client.render.model.BlockStateModel;
@@ -40,6 +35,10 @@ public final class OffsetBlockStateModel implements BlockStateModel, FabricBlock
     public OffsetBlockStateModel(BlockStateModel wrapped) {
         this.wrapped = wrapped;
         this.fabricWrapped = (FabricBlockStateModel) wrapped;
+    }
+
+    BlockStateModel unshiftedModel() {
+        return wrapped;
     }
 
     @Override
@@ -72,6 +71,13 @@ public final class OffsetBlockStateModel implements BlockStateModel, FabricBlock
         }
     }
 
+    /**
+     * Arm the render-path capture for {@code pos} (or disarm with {@code null}) and clear any
+     * previous sample. The value lands the next time this cell's chunk section is meshed —
+     * {@link #emitQuads} runs at bake time, not per frame — so an armed cell reads
+     * {@code NOT_SAMPLED} until a re-mesh happens. Callers that need it promptly should schedule
+     * a block re-render for the same position.
+     */
     public static void resetRenderOffsetTrace(BlockPos pos) {
         slabbed$tracePos = pos;
         slabbed$lastTrace = RenderOffsetTrace.missing();
@@ -82,30 +88,40 @@ public final class OffsetBlockStateModel implements BlockStateModel, FabricBlock
     }
 
     /**
-     * Fabric renderer entry point used by Indigo/Sodium+Indium.
+     * Fabric renderer entry point used by Indigo and Sodium's FRAPI-compatible renderer.
      */
     @Override
     public void emitQuads(QuadEmitter emitter, BlockRenderView view, BlockPos pos, BlockState state, Random random,
                           Predicate<Direction> cullTest) {
-        float dy;
-        if (state.getBlock() instanceof CarpetBlock || state.getBlock() instanceof PaleMossCarpetBlock) {
-            dy = (float) ClientDy.dyFor(view, pos, state);
-        } else {
-            dy = (float) SlabSupport.getYOffset(view, pos, state);
-            if (dy != 0.0f) {
-                // Prevent visual connection offsets for fences/walls/panes
-                if (state.getBlock() instanceof FenceBlock || state.getBlock() instanceof WallBlock || state.getBlock() instanceof PaneBlock) {
-                    dy = 0.0f;
-                }
-            }
-        }
+        // ONE dy for every block, no per-class branch. This used to fork carpets off to
+        // ClientDy.dyFor's own geometric shortcut, which had no anchor logic and so drew a carpet
+        // flush whenever the common authority said anything other than "the block below is a
+        // half-height slab surface" (live-confirmed 2026-08-06). ClientDy.dyFor is
+        // now a pure delegate to getVisualYOffset, so routing every block through it is identical
+        // to calling getVisualYOffset directly — and the trace below can prove that per frame.
+        //
+        // Model dy tracks getVisualYOffset, matching the outline/raycast — including
+        // fences/walls/panes on a VANILLA slab (previously forced to dy=0 here, which floated the
+        // model above an already-correctly-lowered outline: GH #21). The resulting height-step
+        // connector arm is a separate concern, broken by FencePaneSlabConnectionMixin /
+        // WallSlabConnectionMixin via SlabSupport.isSteppedConnectingNeighbor — not by suppressing
+        // the model dy.
+        float dy = (float) ClientDy.dyFor(view, pos, state);
 
-        if (Boolean.getBoolean("slabbed.render.offset.trace")
-                && state.getBlock() instanceof ChainBlock
-                && pos.equals(slabbed$tracePos)) {
-            boolean excluded = state.getBlock() instanceof FenceBlock
-                    || state.getBlock() instanceof WallBlock
-                    || state.getBlock() instanceof PaneBlock;
+        // Armed-position check ONLY. This used to also demand the JVM system property
+        // -Dslabbed.render.offset.trace=true, which no live client session sets — so the model leg
+        // of the dy triad was structurally unreadable in the game, and every /slabdy and recorder
+        // row reported it blank while the outline and collision legs reported real numbers. That is
+        // the worst shape a diagnostic can have: it reads as coverage. The arm/disarm call is the
+        // gate now (slabbed$tracePos is null in normal play, so this is one volatile read and a
+        // null-rejecting equals — strictly cheaper on the mesher path than the System.getProperty
+        // hashtable lookup it replaces).
+        if (pos.equals(slabbed$tracePos)) {
+            // Nothing is dy-excluded by the wrapper any more — fences/walls/panes now
+            // track getVisualYOffset like every other block (GH #21). Keep the field so
+            // the RenderOffsetTrace record shape and the /slabdy readout stay stable, but
+            // report the truth (false) rather than the stale connection-block guess.
+            boolean excluded = false;
             slabbed$lastTrace = new RenderOffsetTrace(
                     true,
                     view.getClass().getName(),
@@ -113,7 +129,7 @@ public final class OffsetBlockStateModel implements BlockStateModel, FabricBlock
                     state.toString(),
                     dy,
                     ClientDy.dyFor(view, pos, state),
-                    SlabSupport.getYOffset(view, pos, state),
+                    SlabSupport.getVisualYOffset(view, pos, state),
                     excluded);
         }
 
@@ -131,6 +147,17 @@ public final class OffsetBlockStateModel implements BlockStateModel, FabricBlock
             }
         }
 
+        // A straight rail whose connected neighbour sits at another seat is drawn on its fitted
+        // profile so the two drawn rails meet (RailSlopeGeometry). It takes this emitter directly
+        // and applies the seat itself; false for every other block and for a profile vanilla
+        // already draws, which then take the ordinary path below.
+        if (RailSlopeGeometry.emitIfFitted(fabricWrapped, emitter, view, pos, state, dy, random, cullTest)) {
+            return;
+        }
+
+        if (FenceCeilingGeometry.emitIfConnected(fabricWrapped,emitter,view,pos,state,dy,random,cullTest)) {
+            return;
+        }
         QuadEmitter out = dy != 0.0f ? YOffsetEmitter.wrap(emitter, dy) : emitter;
         fabricWrapped.emitQuads(out, view, pos, state, random, cullTest);
     }
