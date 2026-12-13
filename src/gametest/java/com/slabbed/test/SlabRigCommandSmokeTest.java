@@ -13,6 +13,7 @@ import com.slabbed.util.LiveCursorIntentRecorder;
 import com.slabbed.util.BuildStamp;
 import com.slabbed.util.SlabSupport;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.SharedConstants;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.core.BlockPos;
@@ -149,7 +150,7 @@ public final class SlabRigCommandSmokeTest {
                 // runtimeItems: 1506 vanilla + the two compat-eligibility twin fixture BlockItems.
                 "[slabrig] hangs catalog", "runtimeItems=1508", "subjects=162", "routes=38716",
                 "paintingVariants=51", "randomPlaceable=47", "catalogHash=",
-                "minecraft=26.1.2", "runtimeContentSha256=", "paintingRegistry=minecraft:painting_variant",
+                "minecraft=" + SharedConstants.getCurrentVersion().name() + " runtimeContentSha256=", "paintingRegistry=minecraft:painting_variant",
                 "placeableTag=minecraft:placeable", "paintingComponent=minecraft:painting/variant",
                 "paintingHash=", "executionIdentity=", "artifactSha256=",
                 "playerProof=ABSENT", "worldMutation=NONE", "artifact="}) {
