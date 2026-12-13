@@ -1,3 +1,31 @@
+## [0.8.0-alpha+1.20.1]
+
+See [LAW.md](LAW.md) for placement permanence.
+
+For Minecraft 1.20.1 on Fabric. Requires Java 17 and Fabric API.
+
+### Settings
+
+- Open Slabbed from Mod Menu’s **Configure** button, from **Minecraft Options → Slabbed** when Mod Menu is absent, or with `/slabbed settings` and `/slabdy settings`. The building previews update as you change each rule.
+- Toggle automatic slab stacking, full-block lowering, mixed slab materials, and water placement. Choose whether newly placed flower pots sit flush or keep the vanilla gap.
+- Search for blocks by name or mod ID to exclude them from automatic height adjustments or limit adjustments to the blocks you select. Saved placements keep their positions. [#3](https://github.com/peetsamods/slabbed/issues/3), [#10](https://github.com/peetsamods/slabbed/issues/10), and [#85](https://github.com/peetsamods/slabbed/issues/85)
+- In multiplayer, the settings screen shows the server’s placement rules. Server owners can set them in `config/slabbed.json`. Key bindings and the pause-menu reporting shortcut are personal settings.
+
+### Building
+
+- Crouch and click the open face of a slab with a different slab material to combine both halves in one block. Matching slabs still merge normally, and Slabbed lets Offgrid handle mixed slabs when it is installed.
+- Pour water onto the exposed top of an upper slab over a full block to place the water above it. Click the side to waterlog the slab, or choose **Waterlog** in Settings to use vanilla water placement.
+
+### Help, feedback, and About
+
+- Bind the Raise and Lower keys in **Options → Controls → Key Binds**. They adjust blocks with a recorded height in half-block steps. On a server or LAN world, height adjustments require Creative mode or operator level 2.
+- Send a feature suggestion or share feedback with Peetsa. Both forms let you review exactly what goes into a GitHub draft and include no diagnostics or mod list.
+- The About tab includes a note from Peetsa about how Slabbed began, how she uses generative AI, and how to contribute.
+
+### Compatibility
+
+When using Sodium 0.5.13, install [Indium 1.0.36](https://modrinth.com/mod/indium/version/nQHYSjxO) so Slabbed can draw lowered blocks and mixed slabs.
+
 ## [0.6.14-alpha+1.20.1]
 
 See LAW.md — this changelog does not redefine the law.
