@@ -1,3 +1,8 @@
 {
-  "mod.slabbed.name": "Slabbed"
+  "mod.slabbed.name": "Slabbed",
+  "block.slabbed.mixed_slab": "Mixed Slab",
+  "key.slabbed.manual_dy_lower": "Lower block height",
+  "key.slabbed.manual_dy_raise": "Raise block height",
+  "slabbed.settings.unbound": "Unbound",
+  "key.category.slabbed.slabbed": "Slabbed"
 }

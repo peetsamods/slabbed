@@ -436,7 +436,7 @@ public final class LandingResolver {
     }
 
     /** Visible top-plane offset within the owner's cell: bottom slab 0.5; full / TOP / DOUBLE 1.0. */
-    private static double topPlaneOffset(BlockState ownerState) {
+    public static double topPlaneOffset(BlockState ownerState) {
         if (ownerState.getBlock() instanceof SlabBlock && ownerState.contains(SlabBlock.TYPE)) {
             return ownerState.get(SlabBlock.TYPE) == SlabType.BOTTOM ? 0.5 : 1.0;
         }
@@ -444,7 +444,7 @@ public final class LandingResolver {
     }
 
     /** Visible bottom-plane offset within the owner's cell: full / bottom / DOUBLE 0.0; TOP slab 0.5. */
-    private static double bottomPlaneOffset(BlockState ownerState) {
+    public static double bottomPlaneOffset(BlockState ownerState) {
         if (ownerState.getBlock() instanceof SlabBlock && ownerState.contains(SlabBlock.TYPE)) {
             return ownerState.get(SlabBlock.TYPE) == SlabType.TOP ? 0.5 : 0.0;
         }

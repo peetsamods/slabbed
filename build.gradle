@@ -754,3 +754,26 @@ tasks.named("runFenceClientProbe").configure {
         }
     }
 }
+
+loom {
+    runs {
+        mixedSlabClientProbe {
+            client()
+            name = "Slabbed Mixed Slab Client Probe"
+            source sourceSets.gametest
+            runDir "build/run/mixed-slab-client-probe"
+            property "slabbed.mixedSlabClientProbe", "true"
+        }
+    }
+}
+tasks.named("runMixedSlabClientProbe").configure {
+    long startedAt = 0L
+    doFirst { startedAt = System.currentTimeMillis() }
+    doLast {
+        File log = new File(workingDir, "logs/latest.log")
+        if (!log.exists() || log.lastModified() < startedAt
+                || !log.text.contains("[MIXED_SLAB_CLIENT] GREEN") || log.text.contains("[MIXED_SLAB_CLIENT] RED") || !log.text.contains("[MANUAL_DY_CLIENT] GREEN")) {
+            throw new GradleException("Mixed slab and height-control client proof did not report a fresh passing result.")
+        }
+    }
+}

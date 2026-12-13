@@ -17,6 +17,7 @@
     ],
     "client": [
       "com.slabbed.test.AttachmentRemeshProbe",
+      "com.slabbed.test.MixedSlabClientProbe",
       "com.slabbed.test.KeepOnlyReopenProbe"
     ],
     "fabric-gametest": [
@@ -38,6 +39,8 @@
       "com.slabbed.config.SlabbedConfigFileTest",
       "com.slabbed.test.NeighborUpdateInvarianceTest",
       "com.slabbed.test.SlabStackingOptionTest",
+      "com.slabbed.test.MixedSlabPlacementTest",
+      "com.slabbed.test.ManualDyAdjustLawTest",
       "com.slabbed.test.UpperSlabWaterPlacementTest",
       "com.slabbed.test.LandingRuleLawTest",
       "com.slabbed.test.PlacementCaptureBoundaryGameTest",
