@@ -1,3 +1,27 @@
+## [0.8.0-alpha+26.2-26.3]
+
+See LAW.md.
+
+For Fabric on Minecraft 26.2 and 26.3. Requires Fabric API and Java 25.
+
+### Settings
+
+- Open Slabbed from Mod Menu’s **Configure** button, from **Minecraft Options → Slabbed** when Mod Menu is absent, or with `/slabbed settings` and `/slabdy settings`. The building previews update as you change each rule.
+- Toggle automatic slab stacking, full-block lowering, mixed slab materials, and water placement. Choose whether newly placed flower pots sit flush or keep the vanilla gap.
+- Search for blocks by name or mod ID to exclude them from automatic height adjustments or limit adjustments to the blocks you select. Saved placements keep their positions. [#3](https://github.com/peetsamods/slabbed/issues/3), [#10](https://github.com/peetsamods/slabbed/issues/10), and [#85](https://github.com/peetsamods/slabbed/issues/85)
+- In multiplayer, the settings screen shows the server’s placement rules. Server owners can set them in `config/slabbed.json`. Key bindings and the pause-menu reporting shortcut are personal settings.
+
+### Building
+
+- Crouch and click the open face of a slab with a different slab material to combine both halves in one block. Matching slabs still merge normally, and Offgrid can continue to handle its own mixed slabs.
+- Pour water onto the exposed top of an upper slab over a full block to place the water above it. Click the side to waterlog the slab, or choose **Waterlog** in Settings to use vanilla water placement.
+
+### Help, feedback, and About
+
+- Find the height-adjustment keys, illustrated Field Guide, and bug reporter in the settings menu.
+- Send a feature suggestion or share feedback with Peetsa. Both forms let you review exactly what goes into a GitHub draft and include no diagnostics or mod list.
+- The About tab includes a note from Peetsa about how Slabbed began, how she uses generative AI, and how to contribute.
+
 ## [0.7.5-alpha+26.2-26.3]
 
 See LAW.md.
