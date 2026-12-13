@@ -2,6 +2,8 @@ package com.slabbed;
 
 import com.slabbed.config.SlabbedConfig;
 import com.slabbed.mixed.MixedSlabs;
+import com.slabbed.network.ManualDyAdjustPayload;
+import com.slabbed.network.ManualDyAdjustServer;
 import com.slabbed.network.PlacementRulesPayload;
 import com.slabbed.network.SlabStackingSettingPayload;
 import net.fabricmc.api.ModInitializer;
@@ -25,6 +27,9 @@ public class Slabbed implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(PlacementRulesPayload.TYPE, PlacementRulesPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(SlabStackingSettingPayload.TYPE, SlabStackingSettingPayload.CODEC);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> PlacementRulesPayload.send(handler.player));
+        PayloadTypeRegistry.playC2S().register(ManualDyAdjustPayload.TYPE, ManualDyAdjustPayload.CODEC);
+        ManualDyAdjustServer.registerReceiver();
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> ManualDyAdjustServer.clearPlayer(handler.player));
         com.slabbed.anchor.SlabAnchorAttachment.register();
         com.slabbed.anchor.DeepDyConsentAttachment.register();
         com.slabbed.util.SlabbedAuditBridge.bootstrapLiveRecorder();
