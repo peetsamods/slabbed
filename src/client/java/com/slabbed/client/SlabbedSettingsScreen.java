@@ -157,14 +157,43 @@ public final class SlabbedSettingsScreen extends Screen {
     }
 
     private void help() {
-        action(label("report"), b -> minecraft.gui.setScreen(IssueReportClient.createScreen(this)));
+        rows.addChild(new net.minecraft.client.gui.components.StringWidget(bodyWidth, 15,
+                label("contact").copy().withColor(GOLD), font));
+        contact("report", "spyglass", IssueReport.Kind.BUG);
+        contact("feature", "glowstone_dust", IssueReport.Kind.FEATURE);
+        contact("feedback", "feather", IssueReport.Kind.FEEDBACK);
+        rows.addChild(new net.minecraft.client.gui.components.StringWidget(bodyWidth, 18,
+                label("guide").copy().withColor(GOLD), font));
         tip("ordinary", "ordinary.text", Illustration.STACK);
         tip("mix_help", "normal", Illustration.MIX);
         tip("height", "height.text", Illustration.KEYS);
         tip("pour", "pour.text", Illustration.WATER);
         tip("multi", "multi.text", Illustration.BOOK);
-        action(label("online"), ConfirmLinkScreen.confirmLink(this,
+        contactRow("online", "book", ConfirmLinkScreen.confirmLink(this,
                 URI.create("https://latitude-slabbed-field-guide.joolcode.chatgpt.site/slabbed/how-it-works")));
+    }
+
+    private void contact(String key, String icon, IssueReport.Kind kind) {
+        contactRow(key, icon, b -> minecraft.gui.setScreen(kind == IssueReport.Kind.BUG
+                ? IssueReportClient.createScreen(this)
+                : new IssueReportScreen(this, IssueReport.message(kind, IssueReport.Topic.UNSPECIFIED, "", ""))));
+    }
+
+    private void contactRow(String key, String icon, Button.OnPress press) {
+        var texture = Identifier.withDefaultNamespace("textures/item/" + icon + ".png");
+        var row = rows.addChild(new Button(0, 0, bodyWidth, 28, label(key), press, Supplier::get) {
+            @Override
+            protected void extractContents(GuiGraphicsExtractor g, int mx, int my, float delta) {
+                int x = getX(), y = getY(), w = getWidth();
+                boolean hot = isHoveredOrFocused();
+                g.fillGradient(x, y, x + w, y + 28, hot ? 0xff355e7d : 0xff263d54, 0xff1b3046);
+                g.outline(x, y, w, 28, hot ? SKY : 0xff405a73);
+                g.blit(texture, x + 7, y + 6, x + 23, y + 22, 0, 1, 0, 1);
+                g.text(font, fit(getMessage(), w - 54), x + 31, y + 10, hot ? GOLD : INK);
+                g.text(font, "›", x + w - 15, y + 10, SKY);
+            }
+        });
+        row.setTooltip(Tooltip.create(label(key + ".hint")));
     }
 
     private void tip(String title, String text, Illustration illustration) {

@@ -204,6 +204,7 @@ public final class IssueReportScreenClientGameTest implements FabricClientGameTe
             });
             context.takeScreenshot("report-long-preview");
             context.runOnClient(client -> large.onClose());
+            verifyHelpMessages(context, parent);
             Slabbed.LOGGER.info("CLIENT_GAMETEST | IssueReportScreenClientGameTest | PASS");
         } finally {
             context.runOnClient(client -> {
@@ -212,6 +213,74 @@ public final class IssueReportScreenClientGameTest implements FabricClientGameTe
                 client.resizeGui();
             });
         }
+    }
+
+    private static Button setting(Screen screen, String key) {
+        String label = Component.translatable("slabbed.settings." + key).getString();
+        return all(screen).stream().filter(Button.class::isInstance).map(Button.class::cast)
+                .filter(button -> button.getMessage().getString().equals(label)).findFirst().orElseThrow();
+    }
+
+    private static void verifyHelpMessages(ClientGameTestContext context, Screen parent) {
+        var settings = context.computeOnClient(client -> new SlabbedSettingsScreen(parent));
+        context.runOnClient(client -> {
+            client.options.guiScale().set(1);
+            client.resizeGui();
+            client.setScreenAndShow(settings);
+            press(setting(settings, "help"));
+        });
+        context.waitTicks(4);
+        context.takeScreenshot("feedback-help");
+        for (String key : List.of("feature", "feedback")) {
+            boolean feature = key.equals("feature");
+            String messageKey = feature ? "idea" : "feedback";
+            String title = feature ? "Saved block groups" : "The flower pot preview";
+            String message = feature ? "I’d like to switch between groups of blocks when building."
+                    : "Seeing the pot move made the gap setting easy to understand.";
+            context.runOnClient(client -> press(setting(settings, key)));
+            context.waitForScreen(IssueReportScreen.class);
+            var form = context.computeOnClient(client -> (IssueReportScreen) client.gui.screen());
+            context.waitTicks(3);
+            context.takeScreenshot("feedback-" + key + "-empty");
+            context.runOnClient(client -> {
+                require(all(form).stream().noneMatch(Checkbox.class::isInstance), "No mod or pause options");
+                require(!button(form, "message_review").active, "Empty message cannot be reviewed");
+                field(form, EditBox.class, "short_title").setValue(title);
+                field(form, MultiLineEditBox.class, messageKey).setValue(message);
+                if (feature) {
+                    require(!button(form, "message_review").active, "Choose a category before review");
+                    press(find(form, CycleButton.class));
+                }
+                require(button(form, "message_review").active, "Message ready");
+                client.options.guiScale().set(2);
+                client.resizeGui();
+                checkFooter(form, "message_review");
+                require(button(form, "message_review").active, "Resize keeps topic and text");
+            });
+            context.waitTicks(3);
+            context.takeScreenshot("feedback-" + key + "-compact");
+            context.runOnClient(client -> {
+                client.options.guiScale().set(1);
+                client.resizeGui();
+                press(button(form, "message_review"));
+                String expected = feature ? "[Feature request · Building and placement] " : "[Feedback] ";
+                String text = preview(form);
+                require(text.startsWith("Title: " + expected + title) && text.contains(message)
+                        && !text.contains("Client versions") && !text.contains("Included client mods"), "Exact review");
+                require(field(form, EditBox.class, "safe_link").getValue().startsWith(IssueReport.DESTINATION + "?title="),
+                        "Review should show the GitHub draft link");
+            });
+            context.waitTicks(3);
+            context.takeScreenshot("feedback-" + key + "-review");
+            context.runOnClient(client -> {
+                press(button(form, "message_edit"));
+                require(field(form, MultiLineEditBox.class, messageKey).getValue().equals(message)
+                        && button(form, "message_review").active, "Keep the draft when editing");
+                form.onClose();
+                require(client.gui.screen() == settings && setting(settings, "report").active, "Return to Help");
+            });
+        }
+        context.runOnClient(client -> settings.onClose());
     }
 
     private static void show(ClientGameTestContext context, IssueReportScreen screen) {

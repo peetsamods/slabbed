@@ -1,6 +1,8 @@
 package com.slabbed.client;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.resources.Identifier;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.CycleButton;
@@ -27,6 +29,8 @@ final class IssueReportScreen extends Screen {
     private final Consumer<String> clipboard;
     private final IssueReportSession.Browser browser;
     private String title = "";
+    private IssueReport.Topic topic = IssueReport.Topic.UNSPECIFIED;
+    private String message = "";
     private String steps = "";
     private String happened = "";
     private IssueReport.WorldType worldType = IssueReport.WorldType.UNSPECIFIED;
@@ -45,7 +49,11 @@ final class IssueReportScreen extends Screen {
     IssueReportScreen(Screen parent, IssueReport versions,
                       Supplier<Iterable<IssueReport.ClientMod>> modSource,
                       Consumer<String> clipboard, IssueReportSession.Browser browser) {
-        super(Component.translatable("slabbed.report.entry"));
+        super(Component.translatable(switch (versions.kind()) {
+            case BUG -> "slabbed.report.entry";
+            case FEATURE -> "slabbed.settings.feature";
+            case FEEDBACK -> "slabbed.settings.feedback";
+        }));
         this.parent = parent;
         this.versions = versions.versionsOnly();
         this.session = new IssueReportSession(this.versions);
@@ -54,10 +62,34 @@ final class IssueReportScreen extends Screen {
         this.browser = browser;
     }
 
+    private int contentWidth() {
+        return Math.min(420, Math.max(80, width - 32));
+    }
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float delta) {
+        super.extractBackground(g, mx, my, delta);
+        if (versions.kind() == IssueReport.Kind.BUG) return;
+        int left = (width - contentWidth()) / 2 - 13;
+        int right = width - left;
+        int footer = height - (contentWidth() < 260 ? 52 : 30);
+        g.fillGradient(left, 0, right, height, 0xf51b3046, 0xf70e1c2d);
+        g.fill(left, 0, right, 27, 0xff213951);
+        g.fill(left, 27, right, 28, 0xff456681);
+        g.fill(left + 12, 27, left + 40, 28, 0xffffcf77);
+        g.fill(left, footer - 1, right, footer, 0xff39536c);
+        g.outline(left, 0, right - left, height, 0xff506983);
+        if (font.width(getTitle()) < contentWidth() - 48) {
+            String icon = versions.kind() == IssueReport.Kind.FEATURE ? "glowstone_dust" : "feather";
+            g.blit(Identifier.withDefaultNamespace("textures/item/" + icon + ".png"),
+                    left + 15, 6, left + 31, 22, 0, 1, 0, 1);
+        }
+    }
+
     @Override
     protected void init() {
         if (session.closed()) return;
-        int contentWidth = Math.min(420, Math.max(80, width - 32));
+        int contentWidth = contentWidth();
         boolean stackedFooter = contentWidth < 260;
         int footerHeight = stackedFooter ? 52 : 30;
         var layout = new HeaderAndFooterLayout(this, 28, footerHeight);
@@ -88,6 +120,10 @@ final class IssueReportScreen extends Screen {
     }
 
     private void addDraft(LinearLayout content, int width) {
+        if (versions.kind() != IssueReport.Kind.BUG) {
+            addMessage(content, width);
+            return;
+        }
         content.addChild(Checkbox.builder(label("show_pause_button"), font).maxWidth(width)
                 .selected(IssueReportPreferences.showPauseButton()).onValueChange((box, selected) -> {
                     preferenceSaveFailed = !IssueReportPreferences.setShowPauseButton(selected);
@@ -96,12 +132,7 @@ final class IssueReportScreen extends Screen {
         content.addChild(text(label("menu_preference_hint"), width));
         if (preferenceSaveFailed) content.addChild(text(label("preference_save_failed"), width));
         content.addChild(text(label("draft_explanation"), width));
-        content.addChild(text(label("short_title"), width));
-        EditBox titleBox = content.addChild(new EditBox(font, width, 20, label("short_title")));
-        titleBox.setMaxLength(IssueReport.MAX_TITLE_LENGTH);
-        titleBox.setHint(label("title_hint"));
-        titleBox.setValue(title);
-        titleBox.setResponder(value -> { title = value; updateReviewButton(); });
+        addTitle(content, width, "title_hint");
         content.addChild(text(label("steps"), width));
         content.addChild(editor("steps", "steps_hint", steps, width, 54,
                 value -> { steps = value; updateReviewButton(); }));
@@ -125,6 +156,33 @@ final class IssueReportScreen extends Screen {
         content.addChild(text(label("required"), width));
     }
 
+    private void addTitle(LinearLayout content, int width, String hint) {
+        content.addChild(text(label("short_title"), width));
+        EditBox titleBox = content.addChild(new EditBox(font, width, 20, label("short_title")));
+        titleBox.setMaxLength(IssueReport.MAX_TITLE_LENGTH);
+        titleBox.setHint(label(hint));
+        titleBox.setValue(title);
+        titleBox.setResponder(value -> { title = value; updateReviewButton(); });
+    }
+
+    private void addMessage(LinearLayout content, int width) {
+        boolean feature = versions.kind() == IssueReport.Kind.FEATURE;
+        content.addChild(text(label(feature ? "feature_intro" : "feedback_intro").copy().withColor(0xffffcf77), width));
+        if (feature) {
+            content.addChild(CycleButton.<IssueReport.Topic>builder(
+                    value -> label("topic." + value.name().toLowerCase(java.util.Locale.ROOT)), topic)
+                    .withValues(IssueReport.Topic.values())
+                    .create(0, 0, width, 20, label("topic"),
+                            (button, value) -> { topic = value; updateReviewButton(); }));
+        }
+        addTitle(content, width, feature ? "idea_title" : "feedback_title");
+        String field = feature ? "idea" : "feedback";
+        content.addChild(text(label(field), width));
+        content.addChild(editor(field, field + "_hint", message, width, 72,
+                value -> { message = value; updateReviewButton(); }));
+        content.addChild(text(label("message_privacy").copy().withColor(0xffbbcee1), width));
+    }
+
     private MultiLineEditBox editor(String name, String hint, String value, int width, int height,
                                    Consumer<String> changed) {
         MultiLineEditBox box = MultiLineEditBox.builder().setPlaceholder(label(hint))
@@ -136,6 +194,7 @@ final class IssueReportScreen extends Screen {
     }
 
     private boolean ready() {
+        if (versions.kind() != IssueReport.Kind.BUG) return draft().valid();
         return versions.withDetails(title, steps, happened, worldType, IssueReport.ModList.empty()).valid();
     }
 
@@ -144,6 +203,7 @@ final class IssueReportScreen extends Screen {
     }
 
     private IssueReport draft() {
+        if (versions.kind() != IssueReport.Kind.BUG) return IssueReport.message(versions.kind(), topic, title, message);
         IssueReport.ModList mods = includeMods
                 ? IssueReport.editedMods(modText).withAdditionalOmissions(collectionOmissions)
                 : IssueReport.ModList.empty();
@@ -215,7 +275,17 @@ final class IssueReportScreen extends Screen {
         };
     }
 
-    private Component label(String key) { return Component.translatable("slabbed.report." + key); }
+    private Component label(String key) {
+        if (versions.kind() != IssueReport.Kind.BUG) {
+            key = switch (key) {
+                case "draft_explanation" -> "message_privacy";
+                case "review", "edit", "public_notice", "long_notice", "copy_text", "text_copied", "copy",
+                        "requested", "failed", "blank_requested" -> "message_" + key;
+                default -> key;
+            };
+        }
+        return Component.translatable("slabbed.report." + key);
+    }
     private MultiLineTextWidget text(Component message, int width) {
         return new MultiLineTextWidget(message, font).setMaxWidth(width);
     }

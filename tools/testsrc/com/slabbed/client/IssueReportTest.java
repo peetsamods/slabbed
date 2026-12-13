@@ -13,6 +13,7 @@ public final class IssueReportTest {
     private static int checks;
     public static void main(String[] args) {
         versionContext();
+        messageContracts();
         untouchedDescriptionsCannotReachExternalEffects();
         collectedMetadataCannotInjectReportStructure();
         editedModListsCanBeChangedAndRemoved();
@@ -26,6 +27,43 @@ public final class IssueReportTest {
         titleMenuPlacement();
         pauseMenuNearbyPlacement();
         System.out.println("ISSUE_REPORT_TEST_PASS checks=" + checks);
+    }
+
+    private static void messageContracts() {
+        var feature = IssueReport.Kind.FEATURE;
+        var feedback = IssueReport.Kind.FEEDBACK;
+        var none = IssueReport.Topic.UNSPECIFIED;
+        String text = "More options for stairs & shelves? ☃\n#2";
+        check(!IssueReport.message(feature, none, "Stairs", text).valid(), "require a feature category");
+        check(!IssueReport.message(feedback, none, "  ", text).valid(), "require a title");
+        check(!IssueReport.message(feedback, none, "Menu", " ").valid(), "require a message");
+        for (var topic : IssueReport.Topic.values()) {
+            boolean idea = topic != none;
+            var report = IssueReport.message(idea ? feature : feedback, topic, "My idea & title", text);
+            String title = (idea ? "[Feature request · " + topic.category + "] " : "[Feedback] ") + "My idea & title";
+            check(report.valid() && !report.mods().hasContext() && report.minecraft().isEmpty(),
+                    "no diagnostic snapshot in messages");
+            String body = (idea ? "### Feature request\n" + topic.category + "\n\n" : "### Feedback\n") + text + "\n";
+            check(report.copyText().equals("Title: " + title + "\n\n" + body), "exact categorized preview");
+            var session = new IssueReportSession(report);
+            var opened = new ArrayList<URI>();
+            var copied = new ArrayList<String>();
+            session.open(opened::add);
+            check(opened.isEmpty() && !session.copyText(copied::add) && session.review(report), "require review");
+            check(session.copyText(copied::add) && copied.getFirst().equals(report.copyText()), "copy reviewed text");
+            session.open(opened::add);
+            session.open(opened::add);
+            String[] params = opened.getFirst().getRawQuery().split("&");
+            check(opened.size() == 1 && params.length == 2
+                            && URLDecoder.decode(params[0], StandardCharsets.UTF_8).equals("title=" + title)
+                            && URLDecoder.decode(params[1], StandardCharsets.UTF_8).equals("body=" + body),
+                    "only reviewed fields reach the issue URL");
+            session.back();
+            check(!session.report().valid() && session.report().kind() == report.kind(), "edit clears review");
+            var large = IssueReport.message(report.kind(), topic, "Long", text.repeat(500));
+            check(large.browserUri().toString().equals(IssueReport.DESTINATION)
+                    && large.copyText().contains(text.repeat(500)), "long messages use the blank link");
+        }
     }
 
     private static void versionContext() {
