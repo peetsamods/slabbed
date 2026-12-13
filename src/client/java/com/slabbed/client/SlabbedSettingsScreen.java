@@ -53,6 +53,7 @@ public final class SlabbedSettingsScreen extends Screen {
     private Page page = Page.BUILDING;
     private SlabbedRows rows;
     private int left, top, right, bottom;
+    private int layoutWidth, layoutHeight;
     private boolean compact;
     private boolean locked;
     private boolean shared;
@@ -82,6 +83,9 @@ public final class SlabbedSettingsScreen extends Screen {
 
     @Override
     protected void init() {
+        if (rows != null && (layoutWidth != width || layoutHeight != height)) readingPosition = rows.getScrollY();
+        layoutWidth = width;
+        layoutHeight = height;
         locked = client.world != null && client.getServer() == null;
         if (locked) {
             draft = SlabbedConfig.effective(client.world);
@@ -338,12 +342,6 @@ public final class SlabbedSettingsScreen extends Screen {
     private void redraw(boolean preserveScroll) {
         readingPosition = preserveScroll && rows != null ? rows.getScrollY() : 0;
         clearAndInit();
-    }
-
-    @Override
-    public void resize(int width, int height) {
-        if (rows != null) readingPosition = rows.getScrollY();
-        super.resize(width, height);
     }
 
     @Override

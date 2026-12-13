@@ -4,13 +4,13 @@ import static com.slabbed.client.SlabbedRows.PlacedWidget;
 
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.CheckboxWidget;
-import net.minecraft.client.gui.widget.CyclingButtonWidget;
 import net.minecraft.client.gui.widget.EditBoxWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.screen.ScreenTexts;
@@ -87,12 +87,9 @@ final class IssueReportScreen extends Screen {
             boolean feature = versions.kind() == IssueReport.Kind.FEATURE;
             note(feature ? "feature_intro" : "feedback_intro", 0xffffcf77);
             if (feature) {
-                int width = rows.getRowWidth() - 10;
-                var chooser = CyclingButtonWidget.<IssueReport.Topic>builder(
-                                value -> label("topic." + value.name().toLowerCase(Locale.ROOT)), topic)
-                        .values(IssueReport.Topic.values()).build(0, 0, width, 22, label("topic"),
-                                (button, value) -> { topic = value; refreshReview(); });
-                controls(chooser);
+                choice("topic", IssueReport.Topic.values(), () -> topic,
+                        value -> label("topic." + value.name().toLowerCase(Locale.ROOT)),
+                        value -> { topic = value; refreshReview(); });
             }
             title(feature ? "idea_title" : "feedback_title");
             String key = feature ? "idea" : "feedback";
@@ -111,10 +108,8 @@ final class IssueReportScreen extends Screen {
         title("title_hint");
         editor("steps", "steps_hint", steps, value -> { steps = value; refreshReview(); });
         editor("happened", "happened_hint", happened, value -> { happened = value; refreshReview(); });
-        controls(CyclingButtonWidget.<IssueReport.WorldType>builder(value -> Text.literal(value.label()), worldType)
-                .values(IssueReport.WorldType.values())
-                .build(0, 0, rows.getRowWidth() - 10, 22, label("world_type"),
-                        (button, value) -> { worldType = value; refreshReview(); }));
+        choice("world_type", IssueReport.WorldType.values(), () -> worldType,
+                value -> Text.literal(value.label()), value -> { worldType = value; refreshReview(); });
         note("mods_scope", 0xffbbcee1);
         checkbox("include_mods", includeMods, this::toggleMods);
         if (includeMods) {
@@ -123,6 +118,15 @@ final class IssueReportScreen extends Screen {
                     Text.translatable("slabbed.report.omitted", collectionOmissions), 0xffffcf77);
         }
         note("required", 0xffbbcee1);
+    }
+
+    private <T extends Enum<T>> void choice(String key, T[] choices, Supplier<T> current,
+                                            Function<T, Text> display, Consumer<T> change) {
+        controls(ButtonWidget.builder(label(key).copy().append(" · ").append(display.apply(current.get())), button -> {
+            T value = choices[(current.get().ordinal() + 1) % choices.length];
+            change.accept(value);
+            button.setMessage(label(key).copy().append(" · ").append(display.apply(value)));
+        }).dimensions(0, 0, rows.getRowWidth() - 10, 22).build());
     }
 
     private void title(String hint) {

@@ -28,7 +28,6 @@ import net.minecraft.client.gui.screen.option.KeybindsScreen;
 import net.minecraft.client.gui.screen.option.OptionsScreen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.client.gui.widget.CyclingButtonWidget;
 import net.minecraft.client.gui.widget.EditBoxWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.input.KeyInput;
@@ -423,7 +422,7 @@ public final class SettingsClientProbe implements ClientModInitializer {
                 IssueReport.Kind.FEATURE, IssueReport.Topic.UNSPECIFIED, "", ""),
                 () -> { modReads.incrementAndGet(); return List.of(); }, copied::add, opened::add);
         client.setScreen(feature);
-        find(feature, CyclingButtonWidget.class, "slabbed.report.topic").onPress(ACTIVATE);
+        press(feature, "slabbed.report.topic");
         find(feature, TextFieldWidget.class, "slabbed.report.short_title").setText("A stairs request");
         find(feature, EditBoxWidget.class, "slabbed.report.idea").setText("A new setting would help with stairs.");
         press(feature, "slabbed.report.message_review");
@@ -438,7 +437,7 @@ public final class SettingsClientProbe implements ClientModInitializer {
         find(bug, TextFieldWidget.class, "slabbed.report.short_title").setText("Placement failure");
         find(bug, EditBoxWidget.class, "slabbed.report.steps").setText("I placed a lantern.");
         find(bug, EditBoxWidget.class, "slabbed.report.happened").setText("The lantern floated.");
-        find(bug, CyclingButtonWidget.class, "slabbed.report.world_type").onPress(ACTIVATE);
+        press(bug, "slabbed.report.world_type");
         find(bug, net.minecraft.client.gui.widget.CheckboxWidget.class, "slabbed.report.include_mods").onPress(ACTIVATE);
         require(modReads.get() == 1, "bug report opt-in may collect the editable list");
         press(bug, "slabbed.report.review");
