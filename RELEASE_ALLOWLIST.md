@@ -116,6 +116,10 @@ jar that lies about its own contents is a release defect even when every entry i
 | `com/slabbed/config/SlabbedConfig` | Persistent placement preferences and block identifiers. |
 | `com/slabbed/network/PlacementRulesPayload` | Server placement preferences for client prediction. |
 | `com/slabbed/network/SlabStackingSettingPayload` | Stacking preference for clients with the legacy channel. |
+| `com/slabbed/client/ManualDyKeybind` | Raise and Lower key bindings and their current labels. |
+| `com/slabbed/network/ManualDyAdjustPayload` | One signed height step for an aimed block. |
+| `com/slabbed/network/ManualDyAdjustServer` | Server validation and storage for deliberate height adjustments. |
+| `com/slabbed/util/ManualDyEnvelope` | The half-block step and the limits of manual adjustment. |
 | `com/slabbed/mixed/*` | Mixed slab placement, persisted materials and recovered slab items. |
 | `com/slabbed/compat/terrainslabs/*` | Terrain Slabs compat, dual mod-id gated. |
 | `com/slabbed/placement/LandingResolver` | Placement-law decision helper used by `BlockItemPlacementIntentMixin` to derive one immutable server height from the player's root aim. It performs no file I/O, registration, rendering or diagnostics. |
