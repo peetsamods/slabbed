@@ -1,3 +1,15 @@
+## [0.8.0-alpha+26.2-neoforge] and [0.8.0-alpha+26.3-neoforge]
+
+See LAW.md for the placement guarantees.
+
+- Slabbed now has an illustrated settings screen with Building, Controls, Advanced, Help, and About pages. Open it from Minecraft Options, the NeoForge Mods screen, `/slabbed settings`, or `/slabdy settings`.
+- Choose whether slabs stack automatically, flower pots sit flush, full blocks lower onto slabs, or water pours above upper slabs. The settings include searchable include and exclude lists for individual blocks.
+- Crouch and place a different slab material against an exposed face to combine both in one block. Matching slabs still merge normally.
+- Placement preferences apply to future placements. Servers own their placement rules, which players can view while connected. Key bindings and the optional pause-menu report button are personal preferences.
+- Help includes a Field Guide, feature-request links, and an in-game reporting form with a preview and optional mod list.
+
+Use the file for your Minecraft version. Both require Java 25 and Slabbed on the server and client. The 26.2 file targets NeoForge 26.2.0.88 or later. The 26.3 file targets NeoForge 26.3.0.48-beta or later.
+
 ## [0.6.3-alpha+26.2-neoforge] and [0.6.3-alpha+26.3-neoforge]
 
 See LAW.md — this changelog does not redefine the law.
