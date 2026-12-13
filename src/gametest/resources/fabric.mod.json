@@ -9,6 +9,9 @@
     "terrainslabs"
   ],
   "entrypoints": {
+    "client": [
+      "com.slabbed.client.SettingsClientProbe"
+    ],
     "main": [
       "com.slabbed.test.TerrainSlabsTestShim"
     ],

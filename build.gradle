@@ -197,10 +197,17 @@ repositories {
         name = "Fabric"
         url = "https://maven.fabricmc.net/"
     }
+    maven {
+        url = "https://maven.terraformersmc.com/"
+        content { includeGroup "com.terraformersmc" }
+    }
     mavenCentral()
 }
 
 dependencies {
+    modClientCompileOnly("com.terraformersmc:modmenu:14.0.2") {
+        transitive = false
+    }
     // Dev-runtime Terrain Slabs (+ architectury / midnightlib): drop any matching jar into
     // run/mods/ and it is loaded for runClient. Inert when absent. Picks up the release's
     // terrain_slabs-fabric-3.x (mod id "terrain_slabs") as well as the legacy 2.2.5.
@@ -815,3 +822,44 @@ tasks.register("harnessReleaseJar") {
     }
 }
 tasks.named("remapTestkitJar").configure { finalizedBy("harnessReleaseJar") }
+
+tasks.register("testIssueReporting", Exec) {
+    group = "verification"
+    description = "Verify report review, consent, metadata and URL handling without Minecraft."
+    commandLine "bash", rootProject.file("tools/test-issue-reporting.sh").absolutePath
+}
+tasks.named("check").configure { dependsOn("testIssueReporting") }
+
+loom {
+    runs {
+        settingsClientProbe {
+            client()
+            name = "Slabbed Settings Client Probe"
+            source sourceSets.gametest
+            property "slabbed.settingsClientProbe", "true"
+            String role = System.getProperty("slabbed.settingsLoopbackRole")
+            if (role == null) {
+                runDir "build/run/settings-client-probe"
+            } else {
+                assert role in ["host", "guest"]
+                String proof = System.getProperty("slabbed.settingsLoopbackProof")
+                assert proof && new File(proof).isDirectory()
+                runDir "build/run/settings-loopback-" + role
+                programArgs "--username", role == "host" ? "SlabbedProofHost" : "SlabbedProofPeer"
+                property "slabbed.settingsLoopbackRole", role
+                property "slabbed.settingsLoopbackProof", proof
+            }
+        }
+    }
+}
+tasks.named("runSettingsClientProbe").configure {
+    long startedAt = 0L
+    doFirst { startedAt = System.currentTimeMillis() }
+    doLast {
+        File log = new File(workingDir, "logs/latest.log")
+        if (!log.exists() || log.lastModified() < startedAt
+                || !log.text.contains("[SETTINGS_CLIENT] GREEN") || log.text.contains("[SETTINGS_CLIENT] RED")) {
+            throw new GradleException("The settings client proof did not record a fresh passing result.")
+        }
+    }
+}

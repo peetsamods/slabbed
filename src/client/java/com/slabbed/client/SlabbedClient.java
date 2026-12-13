@@ -6,6 +6,8 @@ import com.slabbed.network.PlacementRulesPayload;
 import com.slabbed.network.SlabStackingSettingPayload;
 import com.slabbed.util.SlabSupport;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
@@ -34,6 +36,17 @@ public final class SlabbedClient implements ClientModInitializer {
         });
         BetaNoticeClient.init();
         ManualDyKeybind.init();
+        IssueReportClient.init();
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) -> {
+            for (String command : new String[] {"slabbed", "slabdy"}) {
+                dispatcher.register(ClientCommandManager.literal(command).then(ClientCommandManager.literal("settings")
+                        .executes(context -> {
+                            var client = context.getSource().getClient();
+                            client.send(() -> client.setScreen(new SlabbedSettingsScreen(client.currentScreen)));
+                            return 1;
+                        })));
+            }
+        });
         initGapFillerOverlay();
         initScreenshotCaptureService();
     }
