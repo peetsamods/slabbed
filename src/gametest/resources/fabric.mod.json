@@ -28,6 +28,7 @@
     "fabric-gametest": [
       "com.slabbed.config.SlabbedConfigFileTest",
       "com.slabbed.test.SlabStackingOptionTest",
+      "com.slabbed.test.ManualDyAdjustLawTest",
       "com.slabbed.test.MixedSlabPlacementTest",
       "com.slabbed.test.UpperSlabWaterPlacementTest",
       "com.slabbed.test.Mc1211GoblinRouteCanaryGameTest",

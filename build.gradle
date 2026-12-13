@@ -798,8 +798,8 @@ tasks.named("runMixedSlabClientProbe").configure {
     doLast {
         File log = new File(workingDir, "logs/latest.log")
         if (!log.exists() || log.lastModified() < startedAt
-                || !log.text.contains("[MIXED_SLAB_CLIENT] GREEN") || log.text.contains("[MIXED_SLAB_CLIENT] RED")) {
-            throw new GradleException("Mixed slab client proof did not report a fresh passing result.")
+                || !log.text.contains("[MIXED_SLAB_CLIENT] GREEN") || log.text.contains("[MIXED_SLAB_CLIENT] RED") || !log.text.contains("[MANUAL_DY_CLIENT] GREEN")) {
+            throw new GradleException("Mixed slab and height-control client proof did not report a fresh passing result.")
         }
     }
 }

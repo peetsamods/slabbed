@@ -11,6 +11,9 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
+import org.lwjgl.glfw.GLFW;
 import net.minecraft.client.util.ScreenshotRecorder;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -38,6 +41,7 @@ public final class MixedSlabClientProbe implements ClientModInitializer {
     private volatile Throwable failure;
     private int ticks;
     private int visibleTicks;
+    private boolean pressedRaise;
 
     @Override
     public void onInitializeClient() {
@@ -111,6 +115,13 @@ public final class MixedSlabClientProbe implements ClientModInitializer {
                 || !entity.materials().top().isOf(Blocks.OAK_SLAB)) {
             throw new AssertionError("The client did not receive both saved materials");
         }
+        if (pressedRaise) {
+            if (SlabAnchorAttachment.storedPlacementDy(client.world, MIXED) != 0.0d) return;
+            System.out.println("[MANUAL_DY_CLIENT] GREEN Raise key applied one server-owned half-step");
+            finished = true;
+            client.scheduleStop();
+            return;
+        }
         var mesh = OffsetBlockStateModel.snapshotFullMeshBoundsSample();
         if (!mesh.seen() || mesh.totalQuadsSeen() == 0 || !mesh.blockId().equals("slabbed:mixed_slab")) return;
         if (Math.abs(mesh.dy() + 0.5) > 1.0e-6) return;
@@ -122,7 +133,15 @@ public final class MixedSlabClientProbe implements ClientModInitializer {
             screenshot.writeTo(client.runDirectory.toPath().resolve("mixed-slab-proof.png"));
         }
         System.out.println("[MIXED_SLAB_CLIENT] GREEN both materials rendered at the saved height");
-        finished = true;
-        client.scheduleStop();
+        if (!(client.crosshairTarget instanceof BlockHitResult hit) || !hit.getBlockPos().equals(MIXED)) {
+            throw new AssertionError("The crosshair must target the mixed slab before pressing Raise");
+        }
+        var raise = java.util.Arrays.stream(client.options.allKeys)
+                .filter(key -> key.getTranslationKey().equals("key.slabbed.manual_dy_raise")).findFirst().orElseThrow();
+        var key = InputUtil.Type.KEYSYM.createFromCode(GLFW.GLFW_KEY_F9);
+        raise.setBoundKey(key);
+        KeyBinding.updateKeysByCode();
+        KeyBinding.onKeyPressed(key);
+        pressedRaise = true;
     }
 }
