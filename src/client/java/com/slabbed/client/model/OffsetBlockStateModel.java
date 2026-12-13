@@ -71,6 +71,10 @@ public final class OffsetBlockStateModel extends ForwardingBakedModel {
         this.wrapped = wrapped;
     }
 
+    BakedModel unshiftedModel() {
+        return wrapped;
+    }
+
     @Override
     public boolean isVanillaAdapter() {
         return false;

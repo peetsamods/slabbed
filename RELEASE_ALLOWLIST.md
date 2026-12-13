@@ -91,6 +91,13 @@ exclusion can leave a manifest advertising a class the archive no longer has. Th
 | `com/slabbed/Slabbed` | Mod entrypoint (`fabric.mod.json` `main`). |
 | `com/slabbed/client/SlabbedClient` | Client entrypoint (`fabric.mod.json` `client`). |
 | `com/slabbed/config/SlabbedConfig` | Stores placement preferences separately from recorded block heights (LAW.md). |
+| `com/slabbed/client/ManualDyKeybind` | Registers optional Raise and Lower keys and sends single-step requests to supported servers. |
+| `com/slabbed/network/ManualDyAdjustPayload` | Validated request for one signed half-step on a specific placed block. |
+| `com/slabbed/network/ManualDyAdjustServer` | Checks permission, distance, state, support and rate limits before updating a recorded height. |
+| `com/slabbed/util/ManualDyEnvelope` | Defines the half-step size and bounds from the supported offset range. |
+| `com/slabbed/mixed/MixedSlabs` | Mixed slab registration and explicit same-cell placement. |
+| `com/slabbed/mixed/MixedSlabBlock` | Full cell occupied by two slab materials. |
+| `com/slabbed/mixed/MixedSlabEntity` | Saved and synchronized material states for both slab halves. |
 | `com/slabbed/network/PlacementRulesPayload` | Sends the server placement preferences to a client that supports the packet. |
 | `com/slabbed/network/SlabStackingSettingPayload` | Fallback packet for clients supporting only the stacking setting. |
 

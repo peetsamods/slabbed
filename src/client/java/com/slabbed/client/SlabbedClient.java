@@ -22,6 +22,7 @@ public final class SlabbedClient implements ClientModInitializer {
         SlabbedModelLoadingPlugin.init();
         SlabAnchorClientSync.init();
         PlacementDyPredictionClient.init();
+        ManualDyKeybind.init();
         ClientPlayConnectionEvents.INIT.register((handler, client) ->
                 SlabbedConfig.setRemote(client.getServer() == null ? SlabbedConfig.defaults() : null, false));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SlabbedConfig.setRemote(null, false));
