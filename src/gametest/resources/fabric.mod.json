@@ -23,7 +23,8 @@
       "com.slabbed.test.Mc1211GoblinRouteClientEntrypoint",
       "com.slabbed.test.KeepOnlyReopenProbe",
       "com.slabbed.test.ParticleDisplayClientProbe",
-      "com.slabbed.test.MixedSlabClientProbe"
+      "com.slabbed.test.MixedSlabClientProbe",
+      "com.slabbed.client.SettingsClientProbe"
     ],
     "fabric-gametest": [
       "com.slabbed.config.SlabbedConfigFileTest",

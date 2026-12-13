@@ -23,6 +23,17 @@ public final class SlabbedClient implements ClientModInitializer {
         SlabAnchorClientSync.init();
         PlacementDyPredictionClient.init();
         ManualDyKeybind.init();
+        IssueReportClient.init();
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) -> {
+            for (String command : new String[] {"slabbed", "slabdy"}) {
+                dispatcher.register(ClientCommandManager.literal(command).then(ClientCommandManager.literal("settings")
+                        .executes(context -> {
+                            var client = context.getSource().getClient();
+                            client.send(() -> client.setScreen(new SlabbedSettingsScreen(client.currentScreen)));
+                            return 1;
+                        })));
+            }
+        });
         ClientPlayConnectionEvents.INIT.register((handler, client) ->
                 SlabbedConfig.setRemote(client.getServer() == null ? SlabbedConfig.defaults() : null, false));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> SlabbedConfig.setRemote(null, false));

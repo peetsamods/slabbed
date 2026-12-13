@@ -11,6 +11,9 @@
     ],
     "client": [
       "com.slabbed.client.SlabbedClient"
+    ],
+    "modmenu": [
+      "com.slabbed.client.SlabbedModMenu"
     ]
   },
   "mixins": [
@@ -26,5 +29,6 @@
     "fabricloader": "*",
     "fabric-api": "*",
     "minecraft": "1.21.1"
-  }
+  },
+  "icon": "assets/slabbed/icon.png"
 }
