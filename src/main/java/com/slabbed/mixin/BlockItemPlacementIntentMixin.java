@@ -8,6 +8,7 @@ import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.anchor.ClientRenderDyPrediction;
 import com.slabbed.anchor.SlabPlacementHeightAttachment;
 import com.slabbed.compat.CompatHooks;
+import com.slabbed.config.SlabbedConfig;
 import com.slabbed.util.PlacementDepthPolicy;
 import com.slabbed.util.SlabSupport;
 import com.slabbed.util.RuntimeDiagnostics;
@@ -1289,6 +1290,15 @@ public abstract class BlockItemPlacementIntentMixin {
 
         Deque<RootPlacementAim> aims = ROOT_PLACEMENT_AIMS.get();
         RootPlacementAim aim = aims == null || aims.isEmpty() ? null : aims.peek();
+        BlockPos target = context.getClickedPos();
+        Level level = context.getLevel();
+        SlabbedConfig rules = SlabbedConfig.effective(level);
+        Direction face = aim == null ? context.getClickedFace() : aim.clickedFace();
+        BlockPos support = aim == null ? target.relative(face.getOpposite()) : aim.ownerPos();
+        if (frame != null && slabbed$keepGridHeight(rules, level, target, support, face, state)) {
+            frame[2] = 0.0d;
+            return original.call(item, context, state);
+        }
         if (aim != null) {
             // The raw aim classifies against the ENVELOPE (an out-of-envelope aim still refuses
             // before any mutation), but the ADMITTED landing is bounded by the resolved floor
@@ -1747,6 +1757,19 @@ public abstract class BlockItemPlacementIntentMixin {
                 "side_adjacent_lowered_full_anchor_attempt");
     }
 
+    private static boolean slabbed$keepGridHeight(SlabbedConfig rules, Level level, BlockPos target,
+                                                   BlockPos support, Direction face, BlockState state) {
+        if (CompatHooks.shouldSkipOffset(state)
+                || state.hasProperty(SlabBlock.TYPE) && state.getValue(SlabBlock.TYPE) == SlabType.DOUBLE) {
+            return false;
+        }
+        if (!rules.adjusts(state)) return true;
+        BlockState supportState = level.getBlockState(support);
+        if (face != Direction.UP || !SlabSupport.isTaggedSlab(supportState)) return false;
+        if (state.hasProperty(SlabBlock.TYPE)) return !rules.automaticSlabStacking();
+        return !rules.lowerFullBlocks() && state.isCollisionShapeFullBlock(level, target);
+    }
+
     private static void slabbed$capturePlacementHeight(
             BlockPlaceContext context,
             InteractionResult result,
@@ -1782,6 +1805,15 @@ public abstract class BlockItemPlacementIntentMixin {
                 ? admittedDeepDy
                 : SlabSupport.placementSeatDy(
                         world, placePos, placedState, context.getClickedFace());
+        if (storageEligible && placedState.is(Blocks.FLOWER_POT)
+                && SlabbedConfig.effective(world).potSeat() == SlabbedConfig.PotSeat.VANILLA_FLOAT) {
+            BlockPos below = placePos.below();
+            BlockState support = world.getBlockState(below);
+            if (support.hasProperty(SlabBlock.TYPE) && support.getValue(SlabBlock.TYPE) == SlabType.BOTTOM
+                    && Math.abs(captureDy - (SlabSupport.getYOffset(world, below, support) - 0.5d)) < 1.0e-6d) {
+                captureDy += 0.5d;
+            }
+        }
         if (world.isClientSide() && storageEligible) {
             // The client resolved the same height the server is about to store. Keep it for the
             // chunk mesh alone until the real fact arrives, so the block does not draw the live

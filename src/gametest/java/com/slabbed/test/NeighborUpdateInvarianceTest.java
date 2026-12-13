@@ -1,5 +1,6 @@
 package com.slabbed.test;
 
+import com.slabbed.config.SlabbedConfig;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.anchor.SlabPlacementHeightAttachment;
 import com.slabbed.Slabbed;
@@ -179,6 +180,65 @@ public final class NeighborUpdateInvarianceTest {
 
     private static OptionalInt storedFact(ServerLevel world, BlockPos pos) {
         return SlabPlacementHeightAttachment.storedHalfSteps(world.getChunkAt(pos), pos);
+    }
+
+    @GameTest(templateNamespace = "fabric-gametest-api-v1", template = TEMPLATE)
+    public void placementPreferencesApplyOnlyToFuturePlacements(GameTestHelper test) {
+        var level = test.getLevel();
+        var left = test.absolutePos(new BlockPos(1, 1, 1));
+        var right = test.absolutePos(new BlockPos(3, 1, 1));
+        var pot = test.absolutePos(new BlockPos(1, 1, 3));
+        var original = SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults());
+        try {
+            for (var support : List.of(left, right, pot)) placeBottomSlab(level, support);
+            placeWithHeldItem(test, Items.STONE, left, Direction.UP);
+            test.assertTrue(storedFact(level, left.above()).orElse(999) == -1, "expected default lowered stone");
+            var stone = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(Blocks.STONE);
+            SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults().withSelection(false, java.util.Set.of(stone))
+                    .withSeat(SlabbedConfig.PotSeat.VANILLA_FLOAT));
+            placeWithHeldItem(test, Items.STONE, right, Direction.UP);
+            placeWithHeldItem(test, Items.FLOWER_POT, pot, Direction.UP);
+            test.assertTrue(storedFact(level, right.above()).orElse(999) == 0, "selected stone should stay on the grid");
+            test.assertTrue(storedFact(level, pot.above()).orElse(999) == 0, "pot should retain the vanilla half-block gap");
+            test.assertTrue(storedFact(level, left.above()).orElse(999) == -1, "changing rules must preserve an existing height");
+            test.succeed();
+        } finally {
+            SlabbedConfig.setActiveForTesting(original);
+        }
+    }
+
+    @GameTest(templateNamespace = "fabric-gametest-api-v1", template = TEMPLATE)
+    public void waterOptionSelectsTheUpperSlabOrTheCellAbove(GameTestHelper test) {
+        var level = test.getLevel();
+        var pour = test.absolutePos(new BlockPos(1, 2, 1));
+        var log = test.absolutePos(new BlockPos(3, 2, 1));
+        var top = Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP);
+        var original = SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults());
+        try {
+            for (var target : List.of(pour, log)) {
+                level.setBlockAndUpdate(target.below(), Blocks.STONE.defaultBlockState());
+                level.setBlockAndUpdate(target, top);
+            }
+            pourWater(test, pour);
+            test.assertTrue(level.getFluidState(pour.above()).isSource(), "water should be above the full-height top face");
+            test.assertTrue(!level.getBlockState(pour).getValue(SlabBlock.WATERLOGGED), "the slab should be dry");
+            SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults().withPourAbove(false));
+            pourWater(test, log);
+            test.assertTrue(level.getBlockState(log).getValue(SlabBlock.WATERLOGGED), "vanilla should waterlog the slab");
+            test.assertTrue(level.getFluidState(log.above()).isEmpty(), "the space above the second slab should be dry");
+            test.succeed();
+        } finally {
+            SlabbedConfig.setActiveForTesting(original);
+        }
+    }
+
+    private static void pourWater(GameTestHelper test, BlockPos target) {
+        Player player = test.makeMockPlayer(GameType.SURVIVAL);
+        player.setPos(target.getX() + 0.5d, target.getY() + 2.0d, target.getZ() + 0.5d);
+        player.setXRot(90.0f);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.WATER_BUCKET));
+        test.assertTrue(Items.WATER_BUCKET.use(test.getLevel(), player, InteractionHand.MAIN_HAND)
+                .getResult().consumesAction(), "water bucket placement failed");
     }
 
     private static void placeWithHeldItem(GameTestHelper ctx, Item item, BlockPos clicked, Direction face) {

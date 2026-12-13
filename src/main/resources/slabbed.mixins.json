@@ -25,6 +25,7 @@
     "LivingEntityLoweredScaffoldingMixin",
     "RedstoneWireBlockMixin",
     "BlockItemPlacementIntentMixin",
+    "BucketVisibleTargetMixin",
     "ServerInteractBlockHitToleranceMixin",
     "BlockOnPlacedAnchorMixin",
     "BlockOnStateReplacedAnchorMixin",

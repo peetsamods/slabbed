@@ -1,5 +1,6 @@
 package com.slabbed.mixin;
 
+import com.slabbed.config.SlabbedConfig;
 import com.slabbed.util.SlabSupport;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -22,6 +23,9 @@ public abstract class SlabBlockPlacementFixMixin {
 
         if (!state.hasProperty(SlabBlock.TYPE) || state.getValue(SlabBlock.TYPE) != SlabType.BOTTOM) return;
         if (ctx.getClickedFace() != Direction.UP) return;
+        SlabbedConfig rules = SlabbedConfig.effective(ctx.getLevel());
+        if (!rules.adjusts(state) || !rules.automaticSlabStacking()
+                && SlabSupport.isTaggedSlab(ctx.getLevel().getBlockState(ctx.getClickedPos().below()))) return;
 
         BlockPos pos = ctx.getClickedPos();
         BlockPos belowPos = pos.below();

@@ -24,6 +24,8 @@ public class Slabbed {
 
     public Slabbed(IEventBus modEventBus) {
         LOGGER.info("Slabbed initialized");
+        com.slabbed.config.SlabbedConfig.init();
+        com.slabbed.network.PlacementRulesPayload.register(modEventBus);
         com.slabbed.anchor.SlabAnchorAttachment.register(modEventBus);
         com.slabbed.command.DeepDyCommand.register();
         if (FMLEnvironment.dist == Dist.CLIENT) {
