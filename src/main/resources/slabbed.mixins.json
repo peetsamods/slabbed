@@ -14,6 +14,7 @@
     "SlabSupportStateMixin",
     "BlockCollisionDepthWindowMixin",
     "BoatItemOffsetRaycastMixin",
+    "BucketVisibleTargetMixin",
     "ItemFramePhysicalOffsetMixin",
     "PaintingRememberedSeatMixin",
     "HangingSurvivalOnGridMixin",
