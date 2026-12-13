@@ -22,11 +22,13 @@
       "com.slabbed.test.ExtendedDepthClientProbe",
       "com.slabbed.test.Mc1211GoblinRouteClientEntrypoint",
       "com.slabbed.test.KeepOnlyReopenProbe",
-      "com.slabbed.test.ParticleDisplayClientProbe"
+      "com.slabbed.test.ParticleDisplayClientProbe",
+      "com.slabbed.test.MixedSlabClientProbe"
     ],
     "fabric-gametest": [
       "com.slabbed.config.SlabbedConfigFileTest",
       "com.slabbed.test.SlabStackingOptionTest",
+      "com.slabbed.test.MixedSlabPlacementTest",
       "com.slabbed.test.UpperSlabWaterPlacementTest",
       "com.slabbed.test.Mc1211GoblinRouteCanaryGameTest",
       "com.slabbed.test.SlabbedLabFixtureTest",
