@@ -2,6 +2,11 @@ package com.slabbed;
 
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
+import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.PlacementRulesPayload;
+import com.slabbed.network.SlabStackingSettingPayload;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -14,6 +19,10 @@ public class Slabbed implements ModInitializer {
     @Override
     public void onInitialize() {
         LOGGER.info("Slabbed initialized");
+        SlabbedConfig.init();
+        PayloadTypeRegistry.playS2C().register(SlabStackingSettingPayload.TYPE, SlabStackingSettingPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(PlacementRulesPayload.TYPE, PlacementRulesPayload.CODEC);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> PlacementRulesPayload.send(handler.player));
         com.slabbed.anchor.SlabAnchorAttachment.register();
         if (FabricLoader.getInstance().isDevelopmentEnvironment()) {
             initDevFeatures();

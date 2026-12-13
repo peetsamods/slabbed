@@ -4,11 +4,17 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "BlockEntityOffsetMixin",
+    "BlockDisplayParticleMixin",
     "BlockModelDyTranslateMixin",
     "CarpetDyShapeMixin",
-    "GameRendererCrosshairRetargetMixin",
+    "ClientPlayerInteractionManagerPredictionSequenceMixin",
+    "ClientWorldPlacementDyAckMixin",
+    "EntityRenderStateDyMixin",
+    "GameRendererPickOffsetRaycastMixin",
     "ItemFrameRenderOffsetMixin",
-    "MinecartRenderOffsetMixin"
+    "MinecartRenderOffsetMixin",
+    "PistonBlockEntityRenderScopeMixin",
+    "RedstoneBurnoutParticleMixin"
   ],
   "injectors": { "defaultRequire": 1 }
 }

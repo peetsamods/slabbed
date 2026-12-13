@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "package": "com.slabbed.test.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ServerParticleCaptureMixin",
+    "WorldParticleCaptureMixin",
+    "PendingHangChunkMixin"
+  ],
+  "client": [
+    "EntityRenderStateEntityMixin",
+    "EntityRendererStateCaptureMixin",
+    "ItemFrameRenderMatrixCaptureMixin",
+    "MinecartRenderMatrixCaptureMixin",
+    "BlockEntityRenderCaptureMixin",
+    "ClientParticleSinkCaptureMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
