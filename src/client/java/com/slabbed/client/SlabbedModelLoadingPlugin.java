@@ -1,39 +1,36 @@
 package com.slabbed.client;
 
-import com.slabbed.Slabbed;
+import com.slabbed.client.model.ChainCeilingGeometry;
 import com.slabbed.client.model.OffsetBlockStateModel;
-import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
-import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBlockStateModel;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.TorchBlock;
-import net.minecraft.block.WallTorchBlock;
-import net.minecraft.client.render.model.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.ModelEvent;
+import java.util.Map;
 
+/**
+ * Wraps every baked block-state model so lowered blocks are drawn at their stored height, and
+ * registers the standalone chain-bridge models. NeoForge's model events replace the Fabric
+ * model-loading plugin of the Fabric lines; the wrapper is the same design.
+ */
 public final class SlabbedModelLoadingPlugin {
     private SlabbedModelLoadingPlugin() {
     }
 
-    public static void init() {
-        Slabbed.LOGGER.info("[Slabbed] ModelLoadingPlugin init: registering AfterBakeBlock modifier");
-        ModelLoadingPlugin.register(plugin -> plugin.modifyBlockModelAfterBake().register(ModelModifier.WRAP_PHASE, (model, context) -> {
-            if (context.state() != null && context.state().isOf(Blocks.CRAFTING_TABLE)) {
-                Slabbed.LOGGER.info("[Slabbed] AfterBakeBlock hit: state={} modelClass={} fabric={}",
-                        context.state(),
-                        model == null ? "null" : model.getClass().getName(),
-                        (model instanceof FabricBlockStateModel));
-            }
+    public static void init(IEventBus modEventBus) {
+        modEventBus.addListener(ChainCeilingGeometry::registerStandalone);
+        modEventBus.addListener(SlabbedModelLoadingPlugin::modifyBakingResult);
+    }
 
-            if (context.state() != null && (context.state().getBlock() instanceof TorchBlock || context.state().getBlock() instanceof WallTorchBlock)) {
-                Slabbed.LOGGER.info("[Slabbed] AfterBake TORCH modelClass={} fabric={}",
-                        model == null ? "null" : model.getClass().getName(),
-                        (model instanceof FabricBlockStateModel));
-            }
+    private static void modifyBakingResult(ModelEvent.ModifyBakingResult event) {
+        Map<BlockState, BlockStateModel> models = event.getBakingResult().blockStateModels();
+        models.replaceAll((state, model) -> wrap(model));
+    }
 
-            if (model instanceof FabricBlockStateModel) {
-                return new OffsetBlockStateModel((BlockStateModel) model);
-            }
+    static BlockStateModel wrap(BlockStateModel model) {
+        if (model == null || model instanceof OffsetBlockStateModel) {
             return model;
-        }));
+        }
+        return new OffsetBlockStateModel(model);
     }
 }

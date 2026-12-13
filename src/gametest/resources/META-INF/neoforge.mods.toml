@@ -1,0 +1,25 @@
+modLoader="javafml"
+loaderVersion="${loader_version_range}"
+license="${mod_license}"
+
+[[mods]]
+modId="slabbed_gametest"
+version="${mod_version}"
+displayName="Slabbed GameTest"
+description='''
+Slabbed's automated test suite. Development only; never published.
+'''
+
+[[mixins]]
+config="slabbed-test31.mixins.json"
+
+# PaintingRigDropCaptureMixin targets a 26.3 signature; its plugin withholds it on 26.2.
+[[mixins]]
+config="slabbed.rig.mixins.json"
+
+[[dependencies.slabbed_gametest]]
+modId="slabbed"
+type="required"
+versionRange="*"
+ordering="AFTER"
+side="BOTH"

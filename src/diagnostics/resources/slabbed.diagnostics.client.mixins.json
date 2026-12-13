@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "com.slabbed.diagnostics.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "TargetDyHudMixin",
+    "LevelRendererInvalidateCompiledGeometryMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "minVersion": "0.8.7"
+}

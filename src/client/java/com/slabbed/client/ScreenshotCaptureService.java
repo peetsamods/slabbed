@@ -3,7 +3,6 @@ package com.slabbed.client;
 import com.slabbed.Slabbed;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.option.KeyBinding;
@@ -12,7 +11,7 @@ import net.minecraft.client.util.ScreenshotRecorder;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.awt.Toolkit;
 import java.awt.datatransfer.Clipboard;
@@ -39,7 +38,7 @@ public final class ScreenshotCaptureService {
             .withZone(ZoneId.systemDefault());
     private static final Category KEY_CATEGORY = Category.create(Identifier.of("slabbed", "dev"));
     private static final KeyBinding SCREENSHOT_KEY = KeyBindingHelper.registerKeyBinding(
-            new KeyBinding("key.slabbed.screenshot", GLFW.GLFW_KEY_KP_0, KEY_CATEGORY));
+            new KeyBinding("key.slabbed.screenshot", InputConstants.KEY_NUMPAD0, KEY_CATEGORY));
     private static CaptureState captureState = CaptureState.IDLE;
     private static PendingCapture pendingCapture;
     private static boolean compareMode;
@@ -62,7 +61,7 @@ public final class ScreenshotCaptureService {
             return;
         }
 
-        Path gameDir = FabricLoader.getInstance().getGameDir();
+        Path gameDir = com.slabbed.loader.Loader.getGameDir();
         Path screenshotDir = gameDir.resolve("run").resolve("slabbed-screenshots");
         try {
             Files.createDirectories(screenshotDir);

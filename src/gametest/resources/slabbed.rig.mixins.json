@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "com.slabbed.mixin",
+  "plugin": "com.slabbed.mixin.PaintingRigDropCaptureMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "PaintingRigDropCaptureMixin"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "minVersion": "0.8.7"
+}

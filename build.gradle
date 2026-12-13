@@ -1,108 +1,772 @@
 plugins {
-    id 'fabric-loom' version '1.14-SNAPSHOT'
+    id 'java-library'
     id 'maven-publish'
-}
-
-loom {
-    splitEnvironmentSourceSets()
-    runs {
-        client {
-            vmArgs "-Dmixin.debug=true", "-Dmixin.verbose=true", "-Dmixin.dumpTargetOnFailure=true", "-Dslabbed.debug.sbsb=true"
-        }
-    }
-}
-
-fabricApi {
-    configureTests {
-        createSourceSet = true
-    }
+    id 'net.neoforged.moddev' version '2.0.148'
 }
 
 version = project.mod_version
-group = project.maven_group
+group = project.mod_group_id
 
 base {
-    archivesName = project.archives_base_name
-}
-
-repositories {
-    maven {
-        name = "Fabric"
-        url = "https://maven.fabricmc.net/"
-    }
-    mavenCentral()
-}
-
-dependencies {
-    // To change the versions see the gradle.properties file
-    minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-
-    // Fabric API. This is technically optional, but you probably want it anyway.
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-    // Client-only modules for the client source set when splitEnvironmentSourceSets is enabled.
-    modClientImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-    modClientImplementation "net.fabricmc.fabric-api:fabric-renderer-api-v1:${project.fabric_version}"
-    modClientImplementation "net.fabricmc.fabric-api:fabric-model-loading-api-v1:${project.fabric_version}"
-
-    // fabric-gametest-api-v1 is included in fabric-api bundle (already on main classpath,
-    // extended to the gametest source set by configureTests { createSourceSet = true })
-}
-
-processResources {
-    inputs.property "version", project.version
-
-    filesMatching("fabric.mod.json") {
-        expand "version": project.version
-    }
-}
-
-tasks.withType(JavaCompile).configureEach {
-    it.options.release = 21
+    archivesName = project.mod_id
 }
 
 java {
-    // Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
-    // if it's present.
-    // If you remove this line, sources will not be generated.
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
     withSourcesJar()
+}
 
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 25
+    it.options.encoding = "UTF-8"
+}
+
+repositories {
+    mavenCentral()
+}
+
+// ---------------------------------------------------------------------------------------------
+// ONE shared exclusion set for BOTH release artifacts (mod jar and sources jar). Same closed-world
+// allowlist gate as the Fabric lines (verifyReleaseAllowlist below).
+// ---------------------------------------------------------------------------------------------
+def releaseArtifactExclusions = [
+        "com/slabbed/dev/**",
+        "com/slabbed/debug/**",
+        "com/slabbed/client/debug/**",
+        "com/slabbed/mixin/debug/**",
+        "com/slabbed/command/**",
+        "com/slabbed/util/SlabTestKit*",
+        "com/slabbed/mixin/PaintingRigDropCaptureMixin*",
+        "com/slabbed/mixin/SlabBlockPlacementFixMixin*",
+        "com/slabbed/util/DebugTraceContext*",
+        "com/slabbed/util/SlabbedDebug.*",
+        "com/slabbed/util/SlabbedDebug\$*",
+        "com/slabbed/util/RuntimeDiagnostics*",
+        "com/slabbed/util/SlabbedAuditBridge*",
+        "com/slabbed/util/Beta4PlacementAuthorRecorder*",
+        "com/slabbed/client/GapFillerOverlay*",
+        "com/slabbed/client/SlabbedClientFlags*",
+        "com/slabbed/client/ScreenshotCaptureService*",
+        "com/slabbed/client/ScreenshotCaptureContext*",
+        "com/slabbed/client/ScreenshotFlightLock*",
+        "com/slabbed/client/CaptureProfile*",
+        "com/slabbed/client/DyFingerprintDump*",
+        "slabbed.debug.mixins.json",
+        "**/.gitkeep"
+]
+
+def gameTestDirectory = layout.buildDirectory.dir("run/gameTest")
+
+sourceSets {
+    main {
+        java {
+            // NeoForge has no split client source set: client sources join main and are reached
+            // only through the reflective client hook in Slabbed.java and the client mixin config.
+            srcDir "src/client/java"
+            exclude("com/slabbed/util/Beta4ManualLiveTrace.java")
+            exclude("com/slabbed/util/Beta35LiveTorchCaptureRecorder.java")
+            exclude("com/slabbed/util/Beta35SlabHeightHitAcceptanceRecorder.java")
+            exclude("com/slabbed/util/Beta4PlacementAuthorRecorder.java")
+            exclude("com/slabbed/mixin/debug/**")
+            exclude("com/slabbed/mixin/client/Beta4ManualLiveClientTickTraceMixin.java")
+            exclude("com/slabbed/mixin/client/Beta4ManualLiveInteractionTraceMixin.java")
+            exclude("com/slabbed/client/GapFillerOverlay.java")
+            exclude("com/slabbed/client/ScreenshotCaptureService.java")
+            exclude("com/slabbed/client/debug/**")
+            exclude("com/slabbed/util/RuntimeDiagnostics.java")
+            exclude("com/slabbed/util/Beta35FenceWallLiveInspectRecorder.java")
+            exclude("com/slabbed/util/Beta35SlabJumpSourceTruthRecorder.java")
+            exclude("com/slabbed/util/DebugTraceContext.java")
+            exclude("com/slabbed/util/SlabbedAuditBridge.java")
+            exclude("com/slabbed/dev/**")
+        }
+        resources {
+            srcDir "src/client/resources"
+        }
+    }
+    diagnostics {
+        java {
+            setSrcDirs(["src/diagnostics/java"])
+        }
+        resources {
+            setSrcDirs(["src/diagnostics/resources"])
+        }
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+    gametest {
+        java {
+            setSrcDirs(["src/gametest/java"])
+            include("com/slabbed/gametest/**")
+            // The client-GameTest-API entrypoints have no runner on NeoForge; the server suite and
+            // the native probe runs are the proofs on this line.
+            include("com/slabbed/test/ScaffoldingLoweredStandTest.java")
+            include("com/slabbed/test/ChainUnderLoweredFullBlockCapTest.java")
+            include("com/slabbed/test/GhostLoweredCollisionProofTest.java")
+            include("com/slabbed/test/ItemFrameWysiwygBoxTest.java")
+            include("com/slabbed/test/HangingSeatRememberedTest.java")
+            include("com/slabbed/test/HangingLoadDeferralTest.java")
+            include("com/slabbed/test/PendingHangChunkProbe.java")
+            include("com/slabbed/test/TrampledSupportConversionTest.java")
+            include("com/slabbed/test/Slabbed2612LoweringContractTest.java")
+            include("com/slabbed/test/Slabbed2612DyFingerprintTest.java")
+            include("com/slabbed/test/Slabbed2612UseOnPlacementTest.java")
+            include("com/slabbed/test/Slabbed2612RestingDyTest.java")
+            include("com/slabbed/test/Slabbed2612ConnectorSurvivalTest.java")
+            include("com/slabbed/test/Slabbed2612CollisionDepthTest.java")
+            include("com/slabbed/test/Slabbed2612CompoundMatrixTest.java")
+            include("com/slabbed/test/RedstoneGateOnTerrainSlabsPlacementTest.java")
+            include("com/slabbed/test/SlabHeightStepCullGh24Test.java")
+            include("com/slabbed/test/SlabOnSlabVerticalAnchorTest.java")
+            include("com/slabbed/test/DecorativeObjectSupportAnchorTest.java")
+            include("com/slabbed/test/SlabVerticalSupportTerrainSlabsGuardTest.java")
+            include("com/slabbed/test/FloorTorchSupportDyTest.java")
+            include("com/slabbed/test/BottomSlabSpawnProofTest.java")
+            include("com/slabbed/test/CompatEligibilityPredicateTest.java")
+            include("com/slabbed/test/CeilingHungDecorationFreezeAnchorTest.java")
+            include("com/slabbed/test/FenceWallVisibleSupportDyTest.java")
+            include("com/slabbed/test/CantileverBfsTerrainSlabsGuardTest.java")
+            include("com/slabbed/test/TerrainSlabsOwnSlabDyGuardTest.java")
+            include("com/slabbed/test/SlabLaneConduitTerrainSlabsGuardTest.java")
+            include("com/slabbed/test/SlabdyRowFormatterFieldsTest.java")
+            include("com/slabbed/test/ShippedDebugCommandsTest.java")
+            include("com/slabbed/test/client/BetaNoticeSessionGateTest.java")
+            include("com/slabbed/test/client/BetaNoticeDismissedWorldsTest.java")
+            include("com/slabbed/test/client/BetaNoticeDismissFeedbackTest.java")
+            include("com/slabbed/test/client/BetaNoticeVersionChannelTest.java")
+            include("com/slabbed/test/RenderRegionBoundaryReadTest.java")
+            include("com/slabbed/test/EnvironmentFillEligibilityTest.java")
+            include("com/slabbed/test/CompatOffsetDeferralPinTest.java")
+            include("com/slabbed/test/LoweredSeatFreezeTest.java")
+            include("com/slabbed/test/FloorMountedIsNotHangingTest.java")
+            include("com/slabbed/test/ReplaceableCellSeatTest.java")
+            include("com/slabbed/test/ThinLayerOwnCellPlacementTest.java")
+            include("com/slabbed/test/WallSignAboveSlabTest.java")
+            include("com/slabbed/test/RelocatedPlacementAimTest.java")
+            include("com/slabbed/test/BottomSlabLoweredByCarrierBelowTest.java")
+            include("com/slabbed/test/BlockEntityNeverPopTest.java")
+            include("com/slabbed/test/BlockEntityCantileverTest.java")
+            include("com/slabbed/test/BlockEntityCantileverTerrainSlabsGuardTest.java")
+            include("com/slabbed/test/GeometricRemeshSchedulerTest.java")
+            include("com/slabbed/test/LiveCursorIntentRecorderCaptureGameTest.java")
+            include("com/slabbed/test/RecorderManifestRedactionTest.java")
+            include("com/slabbed/test/DoubleSlabPlacementNonDestructiveTest.java")
+            include("com/slabbed/test/ChainCeilingBridgeTextureTest.java")
+            include("com/slabbed/test/ModelStaleSentinelContractTest.java")
+            include("com/slabbed/test/ModelStaleSentinelAllocationGateTest.java")
+            include("com/slabbed/test/FrozenStoreCollisionAllocationGateTest.java")
+            include("com/slabbed/test/FrozenStoreRenderReadAllocationGateTest.java")
+            include("com/slabbed/test/RecorderUpgradeContractTest.java")
+            include("com/slabbed/test/EnsembleCoherenceContractTest.java")
+            include("com/slabbed/test/EnsemblePlacementCoherenceTest.java")
+            include("com/slabbed/test/StateChangeAnchorTest.java")
+            include("com/slabbed/test/DepartedOccupantFactClearTest.java")
+            include("com/slabbed/test/HauntedCarrierCellTest.java")
+            include("com/slabbed/test/ConnectingStructuralFreezeTest.java")
+            include("com/slabbed/test/AnchoredDepthReadbackTest.java")
+            include("com/slabbed/test/CeilingFlushRulingTest.java")
+            include("com/slabbed/test/UndersideSeatClampTest.java")
+            include("com/slabbed/test/WaterlogReadSymmetryTest.java")
+            include("com/slabbed/test/WysiwygMarkerHandOffTest.java")
+            include("com/slabbed/test/OffsetRaycastDeepLaneTest.java")
+            include("com/slabbed/test/NeighborUpdateInvarianceTest.java")
+            include("com/slabbed/test/PistonPlacementDyTransferTest.java")
+            include("com/slabbed/test/FrozenDyModePayloadTest.java")
+            include("com/slabbed/test/MinecartRailSeatDepthTest.java")
+            include("com/slabbed/test/RailSlopeProfileTest.java")
+            include("com/slabbed/test/RailVisualSignalTest.java")
+            include("com/slabbed/test/RedstoneWireVisualStepTest.java")
+            include("com/slabbed/test/ArmorStandVisibleTopPlacementTest.java")
+            include("com/slabbed/test/BoatVisibleSurfacePlacementTest.java")
+            include("com/slabbed/test/config/SlabbedConfigFileTest.java")
+            include("com/slabbed/test/PotSeatOptionTest.java")
+            include("com/slabbed/test/SlabStackingOptionTest.java")
+            include("com/slabbed/test/ManualDyAdjustLawTest.java")
+            include("com/slabbed/test/DeepCompoundTowerLawTest.java")
+            include("com/slabbed/test/LandingRuleLawTest.java")
+            include("com/slabbed/test/UpwardContinuationValidationTest.java")
+            include("com/slabbed/test/DeepObjectOwnerHitRescueTest.java")
+            include("com/slabbed/test/HangingUndersideHitRescueTest.java")
+            include("com/slabbed/test/PlacementCaptureBoundaryGameTest.java")
+            // The /slabrig family and the kit command test are cataloged against 26.3 (route indices,
+            // SignTextSlot) and the cushion entity exists from 26.3: compiled and registered only when the
+            // build targets 26.3 or newer (SlabbedGameTestClasses.CLASSES_26_3 is the runtime twin).
+            if (project.minecraft_version != "26.2") {
+                [
+                        "CushionOnLoweredBlockTest",
+                        "SlabRigCommandSmokeTest",
+                        "SlabRigCaseCatalogTest",
+                        "SlabRigHangingCatalogTest",
+                        "SlabRigHangingPaintingPlanTest",
+                        "SlabRigHangingKernelArtifactsTest",
+                        "SlabRigHangingPaintingKernelTest",
+                        "SlabRigHangingDirectEntityGateTest",
+                        "SlabRigHangingDirectFixtureTest",
+                        "SlabRigHangingDirectActionsTest",
+                        "SlabRigHangingDirectStateStoreTest",
+                        "SlabRigHangingDirectExecutorTest",
+                        "SlabTestKitCommandsTest"
+                ].each { include("com/slabbed/test/${it}.java") }
+            }
+            include("com/slabbed/test/RegistrySweepTest.java")
+            include("com/slabbed/test/RegistrySweepArtifacts.java")
+            include("com/slabbed/test/FrozenDySceneFixture.java")
+            include("com/slabbed/test/SlabTestKitPaletteTest.java")
+            include("com/slabbed/test/anchor/FrozenFlatAttachmentCapacityTest.java")
+            include("com/slabbed/test/anchor/PlacementDyAttachmentCapacityTest.java")
+            include("com/slabbed/test/SlabRigGameTestSeams.java")
+            include("com/slabbed/test/client/PlacementDyPredictionJournalGameTestAccess.java")
+            include("com/slabbed/test/mixin/SlabRigCommandGameTestMixin.java")
+            include("com/slabbed/test/mixin/BlockItemFixtureGameTestMixin.java")
+            include("com/slabbed/test/mixin/TerrainSlabsCompatGameTestMixin.java")
+            include("com/slabbed/test/mixin/PendingHangChunkMixin.java")
+            include("com/slabbed/test/mixin/PlacementDyPredictionJournalGameTestMixin.java")
+        }
+        resources {
+            setSrcDirs(["src/gametest/resources"])
+        }
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + sourceSets.diagnostics.output
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.runtimeClasspath + sourceSets.diagnostics.output
+    }
+}
+
+configurations {
+    diagnosticsImplementation.extendsFrom implementation
+    gametestImplementation.extendsFrom implementation
+}
+
+def slabbedGitSha = { ->
+    try {
+        def head = 'git rev-parse --short=10 HEAD'.execute(null, rootDir).text.trim()
+        if (head.isEmpty()) {
+            return 'unknown'
+        }
+        def dirty = 'git status --porcelain'.execute(null, rootDir).text.trim()
+        return dirty.isEmpty() ? head : head + '-dirty'
+    } catch (Exception ignored) {
+        return 'unknown'
+    }
+}()
+def slabbedBuildTime = java.time.Instant.now().toString()
+
+// Every `-Dslabbed.*` on the Gradle command line is forwarded verbatim into the forked game JVM
+// (client, server, gametest). A prefix match, never an allowlist (see the Fabric lines' history).
+def slabbedForwardedRunPropertyArgs = { ->
+    System.properties.findAll { key, value ->
+        key instanceof String && value != null && key.startsWith("slabbed.")
+    }.collect { key, value -> "-D${key}=${value}" }
+}
+
+neoForge {
+    version = project.neo_version
+    addModdingDependenciesTo sourceSets.gametest
+    addModdingDependenciesTo sourceSets.diagnostics
+
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+        }
+        slabbed_gametest {
+            sourceSet sourceSets.gametest
+        }
+        slabbed_diagnostics {
+            sourceSet sourceSets.diagnostics
+        }
+    }
+
+    runs {
+        client {
+            client()
+            systemProperty "slabbed.targetDyOverlay", "true"
+            systemProperty "slabbed.devGitSha", slabbedGitSha
+            systemProperty "slabbed.devBuildTime", slabbedBuildTime
+            jvmArguments.addAll(provider { slabbedForwardedRunPropertyArgs() })
+            loadedMods = [mods."${mod_id}", mods.slabbed_diagnostics]
+        }
+        server {
+            server()
+            programArgument "--nogui"
+            jvmArguments.addAll(provider { slabbedForwardedRunPropertyArgs() })
+            loadedMods = [mods."${mod_id}", mods.slabbed_diagnostics]
+        }
+        gameTestServer {
+            type = "gameTestServer"
+            gameDirectory = gameTestDirectory
+            systemProperty "neoforge.enabledGameTestNamespaces", "slabbed_gametest"
+            // The gametest JVM stays at the frozen-OFF compatibility floor (design §4.1), as on the
+            // Fabric lines; -Dslabbed.frozenDy=... on the gradle invocation still wins.
+            jvmArguments.addAll(provider { ["-Dslabbed.frozenDy=false"] + slabbedForwardedRunPropertyArgs() })
+            loadedMods = [mods."${mod_id}", mods.slabbed_gametest, mods.slabbed_diagnostics]
+            taskBefore tasks.named("gametestClasses")
+            taskBefore tasks.named("diagnosticsClasses")
+        }
+    }
+
+}
+
+tasks.withType(ProcessResources).configureEach {
+    def replaceProperties = [
+            minecraft_version      : project.minecraft_version,
+            minecraft_version_range: project.minecraft_version_range,
+            neo_version            : project.neo_version,
+            loader_version_range   : project.loader_version_range,
+            mod_id                 : project.mod_id,
+            mod_name               : project.mod_name,
+            mod_license            : project.mod_license,
+            mod_version            : project.mod_version
+    ]
+    inputs.properties replaceProperties
+    filesMatching("META-INF/neoforge.mods.toml") {
+        expand replaceProperties
+    }
+}
+
+tasks.named("sourcesJar", Jar).configure {
+    releaseArtifactExclusions.each { pattern -> exclude(pattern) }
 }
 
 jar {
     from("LICENSE") {
         rename { "${it}_${project.base.archivesName.get()}"}
     }
-
-    // Exclude dev-only and debug-only content from public release jar
-    exclude("com/slabbed/dev/**")
-    exclude("com/slabbed/debug/**")
-    exclude("com/slabbed/mixin/debug/**")
-    exclude("com/slabbed/client/GapFillerOverlay.class")
-    exclude("com/slabbed/client/ScreenshotCaptureContext*.class")
-    exclude("com/slabbed/client/ScreenshotCaptureService*.class")
-    exclude("com/slabbed/client/CaptureProfile.class")
-    exclude("com/slabbed/util/SlabbedDebug.class")
-    exclude("slabbed.debug.mixins.json")
+    manifest {
+        attributes 'Slabbed-Git-Sha': slabbedGitSha,
+                   'Slabbed-Build-Time': slabbedBuildTime
+    }
+    releaseArtifactExclusions.each { pattern -> exclude(pattern) }
 }
 
-// configure the maven publication
+// ── Suite-count gate (anti-false-green) ───────────────────────────────────────────────────────
+// A stale persisted world in build/run/gameTest can silently drop tests while the run still
+// prints green. The reported count must equal tools/expected-gametest-count.py.
+def slabbedReportedGameTestCount = new java.util.concurrent.atomic.AtomicInteger(-1)
+
+def slabbedExpectedGameTestCount = { File repoRoot ->
+    def process = new ProcessBuilder("python3", "tools/expected-gametest-count.py", "--mc", project.minecraft_version.toString())
+            .directory(repoRoot)
+            .redirectErrorStream(true)
+            .start()
+    def output = process.inputStream.text
+    if (process.waitFor() != 0) {
+        throw new GradleException("verifyGameTestCount: the expected-count script failed:\n" + output)
+    }
+    def matched = (output =~ /expected suite count (\d+)/)
+    if (!matched) {
+        throw new GradleException(
+                "verifyGameTestCount: could not read an expected count from the script. It said:\n" + output)
+    }
+    return matched[0][1] as int
+}
+
+tasks.matching { it.name == "runGameTestServer" }.configureEach { gameTestTask ->
+    gameTestTask.logging.addStandardOutputListener({ CharSequence chunk ->
+        def matcher = (chunk =~ /All (\d+) required tests passed/)
+        while (matcher.find()) {
+            slabbedReportedGameTestCount.set(Integer.parseInt(matcher.group(1)))
+        }
+    } as StandardOutputListener)
+
+    gameTestTask.doLast {
+        def expected = slabbedExpectedGameTestCount(rootDir)
+        def reported = slabbedReportedGameTestCount.get()
+        if (reported < 0) {
+            throw new GradleException(
+                    "verifyGameTestCount: runGameTestServerServer printed no \"All N required tests passed\" line, so "
+                            + "nothing proves the suite ran. Treat this as RED.")
+        }
+        if (reported != expected) {
+            throw new GradleException(
+                    "verifyGameTestCount: reported ${reported} but expected ${expected}. A green with the "
+                            + "wrong count is a false green. If reported is lower, a stale run dir most "
+                            + "likely dropped tests: rm -rf build/run/gameTest and re-run.")
+        }
+        logger.lifecycle("verifyGameTestCount: ${reported} tests ran, matching the expected ${expected}.")
+    }
+}
+
+// Jar-identity stamp: a jar must be traceable to its exact commit from its own bytes. Two different
+// artifacts have shipped self-identifying as the same mods.toml version, and a live session was
+
+tasks.register("verifyRig2GametestRegistration") {
+    inputs.file(layout.projectDirectory.file("build.gradle"))
+    inputs.file(layout.projectDirectory.file("src/gametest/java/com/slabbed/gametest/SlabbedGameTestClasses.java"))
+    inputs.files(sourceSets.gametest.java)
+    doLast {
+        def configuredSources = sourceSets.gametest.java.files.collect {
+            it.canonicalPath.replace('\\', '/')
+        } as Set
+        [
+                "RegistrySweepArtifacts.java",
+                "RegistrySweepTest.java",
+                "SlabRigCommandSmokeTest.java",
+                "SlabRigCaseCatalogTest.java",
+                "SlabRigHangingCatalogTest.java",
+                "SlabRigHangingPaintingPlanTest.java",
+                "SlabRigHangingKernelArtifactsTest.java",
+                "SlabRigHangingPaintingKernelTest.java",
+                "SlabRigHangingDirectEntityGateTest.java",
+                "SlabRigHangingDirectFixtureTest.java",
+                "SlabRigHangingDirectActionsTest.java",
+                "SlabRigHangingDirectStateStoreTest.java",
+                "SlabRigHangingDirectExecutorTest.java"
+        ].each { sourceName ->
+            def suffix = "/com/slabbed/test/${sourceName}"
+            if (!configuredSources.any { it.endsWith(suffix) }) {
+                throw new GradleException("RIG catalog gametest source registration missing: ${sourceName}")
+            }
+        }
+        def registrar = layout.projectDirectory.file("src/gametest/java/com/slabbed/gametest/SlabbedGameTestClasses.java").asFile.text
+        def entrypoints = (registrar =~ /"([\w.]+)"/).collect { it[1] }
+        [
+                "com.slabbed.test.RegistrySweepTest",
+                "com.slabbed.test.SlabRigCommandSmokeTest",
+                "com.slabbed.test.SlabRigCaseCatalogTest",
+                "com.slabbed.test.SlabRigHangingCatalogTest",
+                "com.slabbed.test.SlabRigHangingPaintingPlanTest",
+                "com.slabbed.test.SlabRigHangingKernelArtifactsTest",
+                "com.slabbed.test.SlabRigHangingPaintingKernelTest",
+                "com.slabbed.test.SlabRigHangingDirectEntityGateTest",
+                "com.slabbed.test.SlabRigHangingDirectFixtureTest",
+                "com.slabbed.test.SlabRigHangingDirectActionsTest",
+                "com.slabbed.test.SlabRigHangingDirectStateStoreTest",
+                "com.slabbed.test.SlabRigHangingDirectExecutorTest"
+        ].each { className ->
+            if (!entrypoints.contains(className)) {
+                throw new GradleException("RIG catalog gametest registrar entry missing: ${className}")
+            }
+        }
+    }
+}
+
+
+def discretionForbiddenTokens = [
+    System.getProperty("user.home"), System.getProperty("user.name")
+]
+def releaseHygieneForbiddenTokens = discretionForbiddenTokens + [
+        "LiveCursorIntentRecorder",
+        "SlabModelStaleSentinel",
+        "TargetDyOverlay",
+        "SlabModelStaleSentinelClient",
+        "TargetDyHudMixin",
+        "CasePlacementProbeForTests",
+        "CasePostUseTestHook",
+        "BlockItemTestFixture",
+        "TestSnapshot",
+        "slabbed_diagnostics"
+]
+
+tasks.register("verifyReleaseJarHygiene") {
+    group = "verification"
+    description = "Fails when public binaries or sources retain diagnostic or GameTest-only seams."
+    dependsOn(tasks.named("jar"), tasks.named("sourcesJar"))
+    inputs.files(
+            tasks.named("jar").flatMap { it.archiveFile },
+            tasks.named("sourcesJar").flatMap { it.archiveFile })
+
+    doLast {
+        [
+                tasks.named("jar").get().archiveFile.get().asFile,
+                tasks.named("sourcesJar").get().archiveFile.get().asFile
+        ].each { archive ->
+            def violations = []
+            def entryNames = new HashSet<String>()
+            def manifestBytes = null
+            new java.util.zip.ZipFile(archive).withCloseable { zip ->
+                zip.entries().each { entry ->
+                    if (!entry.directory) {
+                        entryNames.add(entry.name)
+                        def bytes = zip.getInputStream(entry).readAllBytes()
+                        if (entry.name == "META-INF/MANIFEST.MF") {
+                            manifestBytes = bytes
+                        }
+                        def content = new String(
+                                bytes, java.nio.charset.StandardCharsets.ISO_8859_1)
+                        releaseHygieneForbiddenTokens.each { token ->
+                            if (content.contains(token)) {
+                                violations.add("${entry.name} -> ${token}")
+                            }
+                        }
+                    }
+                }
+            }
+            if (!violations.isEmpty()) {
+                throw new GradleException(
+                        "Release hygiene violation in ${archive.name}:\n"
+                                + violations.unique().sort().join("\n"))
+            }
+
+            // Manifest honesty: an artifact must never ADVERTISE a class it does not contain.
+            // Loom derives Fabric-Loom-Client-Only-Entries from the client source-set output, so
+            // every unit releaseArtifactExclusions drops stays named in the manifest -- 5 of the
+            // mod jar's 42 names were phantoms before pruneClientOnlyEntriesManifest. This asserts
+            // the prune actually ran on the FINISHED archive: if that doLast is ever detached,
+            // reordered behind this gate, or defeated by a new archive path, the build goes red
+            // here instead of shipping a manifest that lies about its own contents.
+            if (manifestBytes != null) {
+                def manifest = new java.util.jar.Manifest(new ByteArrayInputStream(manifestBytes))
+                def declared = manifest.mainAttributes.getValue("Fabric-Loom-Client-Only-Entries")
+                if (declared != null && !declared.isEmpty()) {
+                    def phantom = declared.split(";").findAll { !entryNames.contains(it) }
+                    if (!phantom.isEmpty()) {
+                        throw new GradleException(
+                                "Manifest hygiene violation in ${archive.name}: "
+                                        + "Fabric-Loom-Client-Only-Entries names ${phantom.size()} "
+                                        + "entry/entries the archive does not contain:\n  "
+                                        + phantom.sort().join("\n  "))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Release artifact allowlist -- the INVERTED hygiene gate.
+//
+// releaseHygieneForbiddenTokens above is a DENYLIST: it can only catch names somebody thought to
+// forbid. The jar/sourcesJar exclude() lists are likewise lists of things to DROP. Neither can see
+// a package nobody thought about -- which is exactly how the V palette screen and /slabrig shipped
+// in release/mc262-0.5.0-alpha.1 (com/slabbed/client/palette/** and com/slabbed/command/** matched
+// nothing in either list).
+//
+
+// row in RELEASE_ALLOWLIST.md, and the build FAILS naming anything that does not. The denylist is
+// deliberately RETAINED as an independent second layer -- see RELEASE_ALLOWLIST.md for how the two
+// interact and why neither subsumes the other.
+// ---------------------------------------------------------------------------------------------
+
+def releaseAllowlistFile = rootProject.file("RELEASE_ALLOWLIST.md")
+
+// Collapse an archive entry to a "logical unit" so ONE allowlist row covers a class, its nest
+// members and its source file: Foo.class, Foo$Bar.class and Foo.java all key to ".../Foo".
+// Anything that is not a class or a source keeps its literal path (META-INF/neoforge.mods.toml, assets/...).
+def releaseLogicalUnit = { String entryName ->
+    def name = entryName
+    if (name.endsWith(".class")) {
+        name = name.substring(0, name.length() - ".class".length())
+        int lastSlash = name.lastIndexOf('/')
+        int nest = name.indexOf('$', lastSlash + 1)
+        if (nest >= 0) {
+            name = name.substring(0, nest)
+        }
+    } else if (name.endsWith(".java")) {
+        name = name.substring(0, name.length() - ".java".length())
+    }
+    return name
+}
+
+// pkg/**  -> that package and every subpackage, recursively (resource trees only, by policy)
+// pkg/*   -> DIRECT members only; a brand-new subpackage is NOT covered. This is the palette
+//            failure encoded as a rule.
+// pkg/Foo -> exactly that one logical unit
+def releaseAllowlistMatches = { String pattern, String unit ->
+    if (pattern.endsWith("/**")) {
+        return unit.startsWith(pattern.substring(0, pattern.length() - 2))
+    }
+    if (pattern.endsWith("/*")) {
+        def prefix = pattern.substring(0, pattern.length() - 1)
+        return unit.startsWith(prefix) && !unit.substring(prefix.length()).contains("/")
+    }
+    return unit == pattern
+}
+
+// Reads the "## Approved ..." sections of RELEASE_ALLOWLIST.md. Only table rows whose first cell is
+// a backticked token count as entries, and only inside an "## Approved" section -- the explanatory
+// tables elsewhere in the document are documentation, not approvals.
+def parseReleaseAllowlist = { File file ->
+    if (!file.exists()) {
+        throw new GradleException(
+                "RELEASE_ALLOWLIST.md is missing at ${file.absolutePath}.\n"
+                        + "The release allowlist is mandatory. Restore it from git -- deleting it is\n"
+                        + "not a way to make this gate pass.")
+    }
+    def approved = new LinkedHashMap<String, String>()
+    boolean inApprovedSection = false
+    file.eachLine("UTF-8") { rawLine ->
+        def line = rawLine.trim()
+        if (line.startsWith("## ")) {
+            inApprovedSection = line.toLowerCase(java.util.Locale.ROOT).startsWith("## approved")
+            return
+        }
+        if (!inApprovedSection || !line.startsWith("|")) {
+            return
+        }
+        def cells = line.split("\\|", -1).collect { it.trim() }
+        if (cells.size() < 4) {
+            return
+        }
+        def entry = cells[1]
+        def reason = cells[2]
+        if (entry.length() <= 2 || !entry.startsWith("`") || !entry.endsWith("`")) {
+            return
+        }
+        entry = entry.substring(1, entry.length() - 1).trim()
+        if (entry.isEmpty()) {
+            return
+        }
+        if (reason.replace("`", "").trim().isEmpty()) {
+            throw new GradleException(
+                    "RELEASE_ALLOWLIST.md entry '${entry}' has no reason.\n"
+                            + "An approval with no reason is how the list rots. Give it one.")
+        }
+        if (approved.containsKey(entry)) {
+            throw new GradleException(
+                    "RELEASE_ALLOWLIST.md lists '${entry}' twice. Keep one row per entry.")
+        }
+        approved.put(entry, reason)
+    }
+    if (approved.isEmpty()) {
+        throw new GradleException(
+                "RELEASE_ALLOWLIST.md parsed to zero approved entries.\n"
+                        + "Either the '## Approved' sections were emptied or the table format was broken.\n"
+                        + "Entry rows must look like: | `com/slabbed/pkg/*` | reason |")
+    }
+    return approved
+}
+
+// Returns [unapproved: Map<unit, SortedSet<archiveName>>, stale: SortedSet<pattern>]
+def scanReleaseArtifacts = { List<File> archives ->
+    def approved = parseReleaseAllowlist(releaseAllowlistFile)
+    def unapproved = new TreeMap<String, TreeSet<String>>()
+    def matchedPatterns = new HashSet<String>()
+    archives.each { archive ->
+        if (!archive.exists()) {
+            throw new GradleException(
+                    "Release artifact ${archive.absolutePath} does not exist; cannot verify it.")
+        }
+        new java.util.zip.ZipFile(archive).withCloseable { zip ->
+            zip.entries().each { entry ->
+                if (entry.directory) {
+                    return
+                }
+                def unit = releaseLogicalUnit(entry.name)
+                def hit = approved.keySet().find { pattern ->
+                    releaseAllowlistMatches(pattern, unit)
+                }
+                if (hit != null) {
+                    matchedPatterns.add(hit)
+                } else {
+                    unapproved.computeIfAbsent(unit, { new TreeSet<String>() }).add(archive.name)
+                }
+            }
+        }
+    }
+    def stale = new TreeSet<String>(approved.keySet())
+    stale.removeAll(matchedPatterns)
+    return [unapproved: unapproved, stale: stale]
+}
+
+def releaseAllowlistArchives = { ->
+    [
+            tasks.named("jar").get().archiveFile.get().asFile,
+            tasks.named("sourcesJar").get().archiveFile.get().asFile
+    ]
+}
+
+tasks.register("verifyReleaseAllowlist") {
+    group = "verification"
+    description = "Fails naming every class or resource that reaches a release artifact without an "  +
+            "approved entry in RELEASE_ALLOWLIST.md."
+    dependsOn(tasks.named("jar"), tasks.named("sourcesJar"))
+    inputs.files(
+            tasks.named("jar").flatMap { it.archiveFile },
+            tasks.named("sourcesJar").flatMap { it.archiveFile })
+    inputs.file(releaseAllowlistFile)
+
+    doLast {
+        def result = scanReleaseArtifacts(releaseAllowlistArchives())
+
+        if (!result.stale.isEmpty()) {
+            logger.warn("RELEASE_ALLOWLIST.md has {} entry/entries that match nothing in either "
+                    + "release artifact (stale approvals rot the list): {}",
+                    result.stale.size(), result.stale.join(", "))
+        }
+
+        if (!result.unapproved.isEmpty()) {
+            def detail = result.unapproved.collect { unit, archiveNames ->
+                "  ${unit}\n      reached: ${archiveNames.join(', ')}"
+            }.join("\n")
+            throw new GradleException(
+                    "Release allowlist violation: ${result.unapproved.size()} unit(s) reached a "
+                            + "release artifact with no approved entry in RELEASE_ALLOWLIST.md.\n\n"
+                            + detail + "\n\n"
+                            + "Two legitimate responses for EACH entry above:\n"
+                            + "  1. EXCLUDE it -- add exclude(\"<path>\") to BOTH the `jar` and the "
+                            + "`sourcesJar` block\n"
+                            + "     in build.gradle (and gate or remove whatever registers it), then rebuild.\n"
+                            + "  2. APPROVE it -- add a row under an \"## Approved\" heading in "
+                            + "RELEASE_ALLOWLIST.md\n"
+                            + "     with a reason that would survive review. Package rows are "
+                            + "`pkg/*` (direct members\n"
+                            + "     only) or `pkg/**` (recursive); a bare path is a single class.\n\n"
+                            + "Widening an existing pattern purely to make this green is neither. "
+                            + "This gate is closed-world\n"
+                            + "on purpose: anything new fails by default, because anything new used "
+                            + "to SHIP by default.\n"
+                            + "Run ./gradlew25 releaseAllowlistReport for the same list without "
+                            + "failing the build.")
+        }
+
+        println("RELEASE_ALLOWLIST_VERIFY artifacts=${releaseAllowlistArchives().size()} "
+                + "unapproved=0 stale=${result.stale.size()}")
+    }
+}
+
+tasks.register("releaseAllowlistReport") {
+    group = "verification"
+    description = "Prints every unapproved unit in the release artifacts WITHOUT failing. Review " +
+            "aid only -- it does not bypass verifyReleaseAllowlist."
+    dependsOn(tasks.named("jar"), tasks.named("sourcesJar"))
+    inputs.files(
+            tasks.named("jar").flatMap { it.archiveFile },
+            tasks.named("sourcesJar").flatMap { it.archiveFile })
+    inputs.file(releaseAllowlistFile)
+    outputs.file(layout.buildDirectory.file("reports/release-allowlist/unapproved.txt"))
+
+    doLast {
+        def result = scanReleaseArtifacts(releaseAllowlistArchives())
+        def lines = []
+        lines.add("# Units reaching a release artifact with no approved RELEASE_ALLOWLIST.md entry")
+        lines.add("# unapproved=${result.unapproved.size()} stale=${result.stale.size()}")
+        result.unapproved.each { unit, archiveNames ->
+            lines.add("UNAPPROVED ${unit}\t${archiveNames.join(', ')}")
+        }
+        result.stale.each { pattern ->
+            lines.add("STALE ${pattern}\t(approved but matches nothing)")
+        }
+        def reportFile = outputs.files.singleFile
+        reportFile.parentFile.mkdirs()
+        reportFile.text = lines.join(System.lineSeparator()) + System.lineSeparator()
+        println(lines.join("\n"))
+        println("RELEASE_ALLOWLIST_REPORT ${reportFile.absolutePath}")
+    }
+}
+
+
+tasks.named("build") {
+    dependsOn(tasks.named("verifyReleaseJarHygiene"))
+    dependsOn(tasks.named("verifyReleaseAllowlist"))
+}
+
+["jar", "sourcesJar"].each { archiveTaskName ->
+    tasks.named(archiveTaskName) {
+        finalizedBy(tasks.named("verifyReleaseJarHygiene"), tasks.named("verifyReleaseAllowlist"))
+    }
+}
+
+if (project.minecraft_version != "26.2") {
+    tasks.named("compileGametestJava") {
+        dependsOn(tasks.named("verifyRig2GametestRegistration"))
+    }
+}
+
 publishing {
     publications {
         create("mavenJava", MavenPublication) {
-            artifactId = project.archives_base_name
+            artifactId = project.mod_id
             from components.java
         }
     }
-
-    // See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
     repositories {
-        // Add repositories to publish to here.
-        // Notice: This block does NOT have the same function as the block in the top level.
-        // The repositories here will be used for publishing your artifact, not for
-        // fetching dependencies.
     }
 }
