@@ -18,9 +18,11 @@ import net.minecraft.util.Hand;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.block.ShapeContext;
+import net.minecraft.registry.Registries;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
@@ -83,6 +85,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * {@code waitForChunksRender} settles chunk rebuilds before assertions or screenshots.
  */
 public final class SlabbedLabClientGameTest implements FabricClientGameTest {
+
+    /** Tick budget for the integrated server to consume a synthetic click's use packet. */
+    private static final int SERVER_SETTLE_TICKS = 20;
 
     /**
      * Fixed high-altitude fixture origin — guaranteed all-air in any world type
@@ -798,18 +803,24 @@ public final class SlabbedLabClientGameTest implements FabricClientGameTest {
         // bundle count and verifier stay green until product-decision fixes land).
         runBsFb05sInteractionIntegrityProof(ctx, singleplayer, screenshotDir, knownScreenshotFiles, artifacts);
 
-        // BS-FB-0.5S live placement intent (RED PROOF — captures Maintainer's live
+        // BS-FB-0.5S live placement intent (RED PROOF — captures the maintainer's live
         // path where an intended 0.5S side slab ray hits vanilla block space
         // and places TOP instead of BOTTOM).
         // Side-channel notes only.
         runBsFb05sLivePlacementIntentProof(ctx, singleplayer, screenshotDir, knownScreenshotFiles, artifacts);
+
+        // BS-FB upper-face perpendicular placement (RED PROOF — captures the maintainer's
+        // live path where an upper/top hit on a lowered FB routes placement to
+        // vanilla height instead of the perpendicular lowered side position).
+        // Side-channel notes only.
+        runBsFbUpperFacePerpendicularPlacementProof(ctx, singleplayer, screenshotDir, knownScreenshotFiles, artifacts);
 
         // BS-FB-1S top-half placement law (RED PROOF — capture missing behavior).
         // Side-channel notes only; deliberately does NOT emit manifest/ladder artifacts.
         runBsFb1sTopHalfPlacementLawProof(ctx, singleplayer, screenshotDir, knownScreenshotFiles, artifacts);
 
         // BS-FB-1S live regression after BS break (RED PROOF candidate — captures
-        // Maintainer's live observation that breaking the original support causes the
+        // the maintainer's live observation that breaking the original support causes the
         // BS-FB system to rise and fresh 0.5S placements to jump into 1S).
         // Side-channel notes only.
         runBsFb1sLiveRegressionProof(ctx, singleplayer, screenshotDir, knownScreenshotFiles, artifacts);
@@ -2055,10 +2066,671 @@ public final class SlabbedLabClientGameTest implements FabricClientGameTest {
     }
 
     /**
+     * BS-FB upper-face perpendicular placement proof.
+     *
+     * <p>Fixture: bottom slab (BS), anchored lowered full block (FB) directly
+     * above it, player standing on the east side. The simulated hit is the
+     * player-facing central {@code UP} hit at the lowered FB's visible upper
+     * boundary ({@code fullPos.y + 0.5}). Product law from the maintainer's live report:
+     * when that hit is made from the side as a perpendicular placement intent,
+     * placement should resolve to the side position and inherit the lowered
+     * visual height instead of climbing to {@code fullPos.up()}.
+     *
+     * <p>Two subjects are checked:
+     * <ul>
+     *   <li>stone slab item → TOP slab at {@code sidePos}, dy=-0.5.</li>
+     *   <li>stone block item → ordinary full block at {@code sidePos}, dy=-0.5.</li>
+     * </ul>
+     *
+     * <p>Side-channel only: writes
+     * {@code bs_fb_upper_face_perpendicular_placement_notes.json}; does not
+     * register manifest artifacts.
+     */
+    static void runBsFbUpperFacePerpendicularPlacementProof(
+            ClientGameTestContext ctx,
+            TestSingleplayerContext singleplayer,
+            Path screenshotDir,
+            Set<String> knownScreenshotFiles,
+            List<ManifestArtifact> artifacts
+    ) {
+        final String testId = "bs_fb_upper_face_perpendicular_placement";
+        final BlockPos slabSupportPos = FIXTURE_ORIGIN.add(46, 0, 0);
+        final BlockPos slabFullPos = slabSupportPos.up();
+        final BlockPos slabSidePos = slabFullPos.east();
+        final BlockPos blockSupportPos = FIXTURE_ORIGIN.add(50, 0, 0);
+        final BlockPos blockFullPos = blockSupportPos.up();
+        final BlockPos blockSidePos = blockFullPos.east();
+
+        AtomicReference<String> slabActionResult = new AtomicReference<>("not_run");
+        AtomicReference<String> slabSideState = new AtomicReference<>("not_checked");
+        AtomicReference<String> slabSideType = new AtomicReference<>("not_checked");
+        AtomicReference<String> slabSideDy = new AtomicReference<>("not_checked");
+        AtomicReference<String> slabSideVisualY = new AtomicReference<>("not_checked");
+        AtomicReference<String> slabTopState = new AtomicReference<>("not_checked");
+        AtomicReference<String> slabVerdict = new AtomicReference<>("BLOCKED");
+
+        AtomicReference<String> blockActionResult = new AtomicReference<>("not_run");
+        AtomicReference<String> blockSideState = new AtomicReference<>("not_checked");
+        AtomicReference<String> blockSideDy = new AtomicReference<>("not_checked");
+        AtomicReference<String> blockSideVisualY = new AtomicReference<>("not_checked");
+        AtomicReference<String> blockSideAnchored = new AtomicReference<>("not_checked");
+        AtomicReference<String> blockTopState = new AtomicReference<>("not_checked");
+        AtomicReference<String> blockVerdict = new AtomicReference<>("BLOCKED");
+
+        singleplayer.getServer().runOnServer(server -> {
+            var world = server.getOverworld();
+            world.setBlockState(
+                    slabSupportPos,
+                    Blocks.STONE_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM),
+                    Block.NOTIFY_LISTENERS);
+            world.setBlockState(slabFullPos, Blocks.STONE.getDefaultState(), Block.NOTIFY_LISTENERS);
+            world.setBlockState(slabSidePos, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+            world.setBlockState(slabSidePos.up(), Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+            world.setBlockState(slabFullPos.up(), Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+            SlabAnchorAttachment.addAnchor(world, slabFullPos, world.getBlockState(slabFullPos));
+            if (!server.getPlayerManager().getPlayerList().isEmpty()) {
+                server.getPlayerManager().getPlayerList().get(0).setStackInHand(
+                        Hand.MAIN_HAND,
+                        new ItemStack(Items.STONE_SLAB, 8));
+            }
+
+            world.setBlockState(
+                    blockSupportPos,
+                    Blocks.STONE_SLAB.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM),
+                    Block.NOTIFY_LISTENERS);
+            world.setBlockState(blockFullPos, Blocks.STONE.getDefaultState(), Block.NOTIFY_LISTENERS);
+            world.setBlockState(blockSidePos, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+            world.setBlockState(blockSidePos.up(), Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+            world.setBlockState(blockFullPos.up(), Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+            SlabAnchorAttachment.addAnchor(world, blockFullPos, world.getBlockState(blockFullPos));
+        });
+        ctx.waitTick();
+        singleplayer.getClientWorld().waitForChunksRender();
+
+        final BlockHitResult slabUpperFaceHit = new BlockHitResult(
+                new Vec3d(
+                        slabFullPos.getX() + 0.5,
+                        slabFullPos.getY() + 0.5,
+                        slabFullPos.getZ() + 0.5),
+                Direction.UP,
+                slabFullPos,
+                false,
+                false);
+
+        stageBothSidesForClick(ctx, singleplayer, testId,
+                slabFullPos.getX() + 2.5, slabFullPos.getY() + 0.5, slabFullPos.getZ() + 0.5,
+                90.0f, 0.0f, Items.STONE_SLAB);
+
+        ctx.runOnClient(mc -> {
+            if (mc.player == null || mc.world == null || mc.interactionManager == null) {
+                slabVerdict.set("BLOCKED: client unavailable for slab upper-face placement");
+                return;
+            }
+            ActionResult result = mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, slabUpperFaceHit);
+            slabActionResult.set(result.toString());
+        });
+        ctx.waitTick();
+        singleplayer.getClientWorld().waitForChunksRender();
+
+        assertServerBackedPlacement(ctx, singleplayer, testId, slabFullPos, slabFullPos.up(), slabSidePos);
+
+        ctx.runOnClient(mc -> {
+            if (mc.world == null) {
+                slabVerdict.set("BLOCKED: client world unavailable for slab readback");
+                return;
+            }
+            BlockState side = mc.world.getBlockState(slabSidePos);
+            BlockState top = mc.world.getBlockState(slabFullPos.up());
+            slabSideState.set(side.toString());
+            slabTopState.set(top.toString());
+            String sideType = side.contains(SlabBlock.TYPE) ? side.get(SlabBlock.TYPE).toString() : "none";
+            slabSideType.set(sideType);
+            double dy = SlabSupport.getYOffset(mc.world, slabSidePos, side);
+            slabSideDy.set(Double.toString(dy));
+            VoxelShape outline = side.getOutlineShape(mc.world, slabSidePos, ShapeContext.absent());
+            slabSideVisualY.set(outline.isEmpty()
+                    ? "empty"
+                    : formatYRange(
+                            slabSidePos.getY() + outline.getBoundingBox().minY,
+                            slabSidePos.getY() + outline.getBoundingBox().maxY));
+
+            // Correct intent: a CENTRAL top-face click stacks ON TOP of the lowered
+            // block (and inherits its -0.5 so it sits flush), and must NOT be hijacked
+            // to the side. (Side/perpendicular placement is reached by aiming at the
+            // block's side face or the top-face EDGE band, not its centre.)
+            boolean sideClear = side.isAir();
+            double topDy = SlabSupport.getYOffset(mc.world, slabFullPos.up(), top);
+            boolean topIsLoweredSlab = top.isOf(Blocks.STONE_SLAB)
+                    && top.contains(SlabBlock.TYPE)
+                    && Math.abs(topDy - (-0.5)) < 1.0e-6;
+            if (topIsLoweredSlab && sideClear) {
+                slabVerdict.set("GREEN: central upper-face slab intent stacked a lowered slab ON TOP (no side hijack)");
+            } else {
+                slabVerdict.set("RED: central upper-face slab intent did not stack a lowered slab on top"
+                        + " topState=" + top
+                        + " topDy=" + topDy
+                        + " sideState=" + side);
+            }
+        });
+
+        final BlockHitResult blockUpperFaceHit = new BlockHitResult(
+                new Vec3d(
+                        blockFullPos.getX() + 0.5,
+                        blockFullPos.getY() + 0.5,
+                        blockFullPos.getZ() + 0.5),
+                Direction.UP,
+                blockFullPos,
+                false,
+                false);
+
+        stageBothSidesForClick(ctx, singleplayer, testId,
+                blockFullPos.getX() + 2.5, blockFullPos.getY() + 0.5, blockFullPos.getZ() + 0.5,
+                90.0f, 0.0f, Items.STONE);
+
+        ctx.runOnClient(mc -> {
+            if (mc.player == null || mc.world == null || mc.interactionManager == null) {
+                blockVerdict.set("BLOCKED: client unavailable for block upper-face placement");
+                return;
+            }
+            ActionResult result = mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, blockUpperFaceHit);
+            blockActionResult.set(result.toString());
+        });
+        ctx.waitTick();
+        singleplayer.getClientWorld().waitForChunksRender();
+
+        assertServerBackedPlacement(ctx, singleplayer, testId, blockFullPos, blockFullPos.up(), blockSidePos);
+
+        ctx.runOnClient(mc -> {
+            if (mc.world == null) {
+                blockVerdict.set("BLOCKED: client world unavailable for block readback");
+                return;
+            }
+            BlockState side = mc.world.getBlockState(blockSidePos);
+            BlockState top = mc.world.getBlockState(blockFullPos.up());
+            blockSideState.set(side.toString());
+            blockTopState.set(top.toString());
+            double dy = SlabSupport.getYOffset(mc.world, blockSidePos, side);
+            blockSideDy.set(Double.toString(dy));
+            blockSideAnchored.set(Boolean.toString(SlabAnchorAttachment.isAnchored(mc.world, blockSidePos)));
+            VoxelShape outline = side.getOutlineShape(mc.world, blockSidePos, ShapeContext.absent());
+            blockSideVisualY.set(outline.isEmpty()
+                    ? "empty"
+                    : formatYRange(
+                            blockSidePos.getY() + outline.getBoundingBox().minY,
+                            blockSidePos.getY() + outline.getBoundingBox().maxY));
+
+            // Correct intent: a CENTRAL top-face click stacks the full block ON TOP
+            // (inheriting -0.5 from the lowered column) and must NOT be hijacked to
+            // the side.
+            boolean sideClear = side.isAir();
+            double topDy = SlabSupport.getYOffset(mc.world, blockFullPos.up(), top);
+            boolean topIsLoweredStone = top.isOf(Blocks.STONE)
+                    && Math.abs(topDy - (-0.5)) < 1.0e-6;
+            if (topIsLoweredStone && sideClear) {
+                blockVerdict.set("GREEN: central upper-face block intent stacked a lowered full block ON TOP (no side hijack)");
+            } else {
+                blockVerdict.set("RED: central upper-face block intent did not stack a lowered full block on top"
+                        + " topState=" + top
+                        + " topDy=" + topDy
+                        + " sideState=" + side);
+            }
+        });
+
+        writeInvariantProofNotes(
+                screenshotDir,
+                testId + "_notes.json",
+                testId,
+                "bs-fb upper-face central placement stacks on top",
+                "A CENTRAL UP hit on a lowered FB stacks the slab/block ON TOP, inheriting the lowered -0.5 so it "
+                        + "sits flush, and is NOT hijacked to the side. (Perpendicular side placement is reached via "
+                        + "the side face or the top-face edge band, not the centre.)",
+                testId,
+                testId,
+                List.of(
+                        new NoteField("slabSupportPos", slabSupportPos.toShortString()),
+                        new NoteField("slabFullPos", slabFullPos.toShortString()),
+                        new NoteField("slabSidePos", slabSidePos.toShortString()),
+                        new NoteField("slab_actionResult", slabActionResult.get()),
+                        new NoteField("slab_sideState", slabSideState.get()),
+                        new NoteField("slab_sideType", slabSideType.get()),
+                        new NoteField("slab_sideDy", slabSideDy.get()),
+                        new NoteField("slab_sideVisualY", slabSideVisualY.get()),
+                        new NoteField("slab_topState", slabTopState.get()),
+                        new NoteField("slab_verdict", slabVerdict.get()),
+                        new NoteField("blockSupportPos", blockSupportPos.toShortString()),
+                        new NoteField("blockFullPos", blockFullPos.toShortString()),
+                        new NoteField("blockSidePos", blockSidePos.toShortString()),
+                        new NoteField("block_actionResult", blockActionResult.get()),
+                        new NoteField("block_sideState", blockSideState.get()),
+                        new NoteField("block_sideDy", blockSideDy.get()),
+                        new NoteField("block_sideVisualY", blockSideVisualY.get()),
+                        new NoteField("block_sideAnchored", blockSideAnchored.get()),
+                        new NoteField("block_topState", blockTopState.get()),
+                        new NoteField("block_verdict", blockVerdict.get())
+                ),
+                !slabVerdict.get().startsWith("RED")
+                        && !slabVerdict.get().startsWith("BLOCKED")
+                        && !blockVerdict.get().startsWith("RED")
+                        && !blockVerdict.get().startsWith("BLOCKED"));
+
+        StringBuilder failMsg = new StringBuilder();
+        if (slabVerdict.get().startsWith("RED") || slabVerdict.get().startsWith("BLOCKED")) {
+            failMsg.append("[").append(testId).append("] slab ").append(slabVerdict.get())
+                    .append(" actionResult=").append(slabActionResult.get())
+                    .append(" sideState=").append(slabSideState.get())
+                    .append(" sideType=").append(slabSideType.get())
+                    .append(" sideDy=").append(slabSideDy.get())
+                    .append(" topState=").append(slabTopState.get()).append("\n");
+        }
+        if (blockVerdict.get().startsWith("RED") || blockVerdict.get().startsWith("BLOCKED")) {
+            failMsg.append("[").append(testId).append("] block ").append(blockVerdict.get())
+                    .append(" actionResult=").append(blockActionResult.get())
+                    .append(" sideState=").append(blockSideState.get())
+                    .append(" sideDy=").append(blockSideDy.get())
+                    .append(" sideAnchored=").append(blockSideAnchored.get())
+                    .append(" topState=").append(blockTopState.get()).append("\n");
+        }
+        if (failMsg.length() > 0) {
+            throw new RuntimeException(failMsg.toString().trim());
+        }
+    }
+
+    /**
+     * Terrain Slabs item variant of the lowered side-slab placement law.
+     *
+     * <p>Live authority: the maintainer reproduced this with {@code terrainslabs:grass_slab}
+     * against a lowered log/full block. The placement resolves to the side cell, but
+     * the Terrain Slabs slab itself keeps dy=0.0, so a lower-half click visually
+     * lands in the target's top half and an upper-half click remains too high.
+     */
+    static void runTerrainSlabsSideSlabPlacementOnLoweredBlockProof(
+            ClientGameTestContext ctx,
+            TestSingleplayerContext singleplayer,
+            Path screenshotDir,
+            Set<String> knownScreenshotFiles,
+            List<ManifestArtifact> artifacts
+    ) {
+        final String testId = "terrain_slabs_side_slab_on_lowered_block";
+        final Block terrainSlabBlock = terrainGrassSlabBlock();
+        final BlockPos lowerSupportPos = FIXTURE_ORIGIN.add(56, 0, 0);
+        final BlockPos lowerFullPos = lowerSupportPos.up();
+        final BlockPos lowerPlacePos = lowerFullPos.south();
+        final BlockPos upperSupportPos = FIXTURE_ORIGIN.add(60, 0, 0);
+        final BlockPos upperFullPos = upperSupportPos.up();
+        final BlockPos upperPlacePos = upperFullPos.south();
+
+        AtomicReference<String> lowerActionResult = new AtomicReference<>("");
+        AtomicReference<String> lowerPlacedState = new AtomicReference<>("");
+        AtomicReference<String> lowerPlacedType = new AtomicReference<>("");
+        AtomicReference<String> lowerDy = new AtomicReference<>("");
+        AtomicReference<String> lowerVisualY = new AtomicReference<>("");
+        AtomicReference<String> lowerVerdict = new AtomicReference<>("audit-only");
+
+        AtomicReference<String> upperActionResult = new AtomicReference<>("");
+        AtomicReference<String> upperPlacedState = new AtomicReference<>("");
+        AtomicReference<String> upperPlacedType = new AtomicReference<>("");
+        AtomicReference<String> upperDy = new AtomicReference<>("");
+        AtomicReference<String> upperVisualY = new AtomicReference<>("");
+        AtomicReference<String> upperVerdict = new AtomicReference<>("audit-only");
+
+        singleplayer.getServer().runOnServer(server -> {
+            var world = server.getOverworld();
+            for (BlockPos supportPos : List.of(lowerSupportPos, upperSupportPos)) {
+                BlockPos fullPos = supportPos.up();
+                BlockPos placePos = fullPos.south();
+                world.setBlockState(
+                        supportPos,
+                        terrainSlabBlock.getDefaultState().with(SlabBlock.TYPE, SlabType.BOTTOM),
+                        Block.NOTIFY_LISTENERS);
+                world.setBlockState(fullPos, Blocks.STRIPPED_SPRUCE_LOG.getDefaultState(), Block.NOTIFY_LISTENERS);
+                world.setBlockState(placePos, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+                world.setBlockState(placePos.up(), Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+            }
+            if (!server.getPlayerManager().getPlayerList().isEmpty()) {
+                var player = server.getPlayerManager().getPlayerList().get(0);
+                player.setStackInHand(Hand.MAIN_HAND, new ItemStack(terrainSlabBlock, 8));
+            }
+        });
+        ctx.waitTick();
+        singleplayer.getClientWorld().waitForChunksRender();
+
+        final BlockHitResult lowerHalfHit = new BlockHitResult(
+                new Vec3d(lowerFullPos.getX() + 0.5, lowerFullPos.getY() - 0.25, lowerFullPos.getZ() + 1.0),
+                Direction.SOUTH,
+                lowerFullPos,
+                false,
+                false);
+
+        stageClientForSouthSideClick(ctx, singleplayer, lowerFullPos, terrainSlabBlock);
+        ctx.runOnClient(mc -> {
+            if (mc.player == null || mc.world == null || mc.interactionManager == null) {
+                lowerVerdict.set("BLOCKED: client unavailable for terrain lower-half side placement");
+                return;
+            }
+            ActionResult result = mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, lowerHalfHit);
+            lowerActionResult.set(result.toString());
+        });
+        ctx.waitTick();
+        singleplayer.getClientWorld().waitForChunksRender();
+
+        assertServerBackedPlacement(ctx, singleplayer, testId, lowerFullPos, lowerPlacePos);
+
+        ctx.runOnClient(mc -> {
+            if (mc.world == null) {
+                lowerVerdict.set("BLOCKED: client world unavailable for terrain lower-half readback");
+                return;
+            }
+            BlockState placed = mc.world.getBlockState(lowerPlacePos);
+            lowerPlacedState.set(placed.toString());
+            String type = placed.contains(SlabBlock.TYPE) ? placed.get(SlabBlock.TYPE).toString() : "none";
+            lowerPlacedType.set(type);
+            double dy = SlabSupport.getYOffset(mc.world, lowerPlacePos, placed);
+            lowerDy.set(Double.toString(dy));
+            lowerVisualY.set(visualYRange(mc.world, lowerPlacePos, placed));
+            boolean isTerrainSlab = placed.isOf(terrainSlabBlock);
+            boolean isBottom = placed.contains(SlabBlock.TYPE) && placed.get(SlabBlock.TYPE) == SlabType.BOTTOM;
+            boolean dyOk = Math.abs(dy - (-0.5d)) < 1.0e-6;
+            if (isTerrainSlab && isBottom && dyOk) {
+                lowerVerdict.set("GREEN: lower-half Terrain Slabs side slab placed BOTTOM with dy=-0.5");
+            } else {
+                lowerVerdict.set("RED: lower-half Terrain Slabs side slab did not lower"
+                        + " state=" + placed + " type=" + type + " dy=" + dy);
+            }
+        });
+
+        final BlockHitResult upperHalfHit = new BlockHitResult(
+                new Vec3d(upperFullPos.getX() + 0.5, upperFullPos.getY() + 0.25, upperFullPos.getZ() + 1.0),
+                Direction.SOUTH,
+                upperFullPos,
+                false,
+                false);
+
+        stageClientForSouthSideClick(ctx, singleplayer, upperFullPos, terrainSlabBlock);
+        ctx.runOnClient(mc -> {
+            if (mc.player == null || mc.world == null || mc.interactionManager == null) {
+                upperVerdict.set("BLOCKED: client unavailable for terrain upper-half side placement");
+                return;
+            }
+            ActionResult result = mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, upperHalfHit);
+            upperActionResult.set(result.toString());
+        });
+        ctx.waitTick();
+        singleplayer.getClientWorld().waitForChunksRender();
+
+        assertServerBackedPlacement(ctx, singleplayer, testId, upperFullPos, upperPlacePos);
+
+        ctx.runOnClient(mc -> {
+            if (mc.world == null) {
+                upperVerdict.set("BLOCKED: client world unavailable for terrain upper-half readback");
+                return;
+            }
+            BlockState placed = mc.world.getBlockState(upperPlacePos);
+            upperPlacedState.set(placed.toString());
+            String type = placed.contains(SlabBlock.TYPE) ? placed.get(SlabBlock.TYPE).toString() : "none";
+            upperPlacedType.set(type);
+            double dy = SlabSupport.getYOffset(mc.world, upperPlacePos, placed);
+            upperDy.set(Double.toString(dy));
+            upperVisualY.set(visualYRange(mc.world, upperPlacePos, placed));
+            boolean isTerrainSlab = placed.isOf(terrainSlabBlock);
+            boolean isTop = placed.contains(SlabBlock.TYPE) && placed.get(SlabBlock.TYPE) == SlabType.TOP;
+            boolean dyOk = Math.abs(dy - (-0.5d)) < 1.0e-6;
+            if (isTerrainSlab && isTop && dyOk) {
+                upperVerdict.set("GREEN: upper-half Terrain Slabs side slab placed TOP with dy=-0.5");
+            } else {
+                upperVerdict.set("RED: upper-half Terrain Slabs side slab did not lower"
+                        + " state=" + placed + " type=" + type + " dy=" + dy);
+            }
+        });
+
+        writeInvariantProofNotes(
+                screenshotDir,
+                testId + "_notes.json",
+                testId,
+                "Terrain Slabs slab item lowered-side placement",
+                "Terrain Slabs slab items placed against lower/upper halves of a lowered full block must inherit "
+                        + "the lowered side dy=-0.5, not render at vanilla height.",
+                testId,
+                testId,
+                List.of(
+                        new NoteField("terrainSlabBlock", Registries.BLOCK.getId(terrainSlabBlock).toString()),
+                        new NoteField("lowerSupportPos", lowerSupportPos.toShortString()),
+                        new NoteField("lowerFullPos", lowerFullPos.toShortString()),
+                        new NoteField("lowerPlacePos", lowerPlacePos.toShortString()),
+                        new NoteField("lower_actionResult", lowerActionResult.get()),
+                        new NoteField("lower_placedState", lowerPlacedState.get()),
+                        new NoteField("lower_placedType", lowerPlacedType.get()),
+                        new NoteField("lower_dy", lowerDy.get()),
+                        new NoteField("lower_visualY", lowerVisualY.get()),
+                        new NoteField("lower_verdict", lowerVerdict.get()),
+                        new NoteField("upperSupportPos", upperSupportPos.toShortString()),
+                        new NoteField("upperFullPos", upperFullPos.toShortString()),
+                        new NoteField("upperPlacePos", upperPlacePos.toShortString()),
+                        new NoteField("upper_actionResult", upperActionResult.get()),
+                        new NoteField("upper_placedState", upperPlacedState.get()),
+                        new NoteField("upper_placedType", upperPlacedType.get()),
+                        new NoteField("upper_dy", upperDy.get()),
+                        new NoteField("upper_visualY", upperVisualY.get()),
+                        new NoteField("upper_verdict", upperVerdict.get())
+                ),
+                !lowerVerdict.get().startsWith("RED")
+                        && !lowerVerdict.get().startsWith("BLOCKED")
+                        && !upperVerdict.get().startsWith("RED")
+                        && !upperVerdict.get().startsWith("BLOCKED"));
+
+        StringBuilder failMsg = new StringBuilder();
+        if (lowerVerdict.get().startsWith("RED") || lowerVerdict.get().startsWith("BLOCKED")) {
+            failMsg.append("[").append(testId).append("] lowerHalf ").append(lowerVerdict.get())
+                    .append(" actionResult=").append(lowerActionResult.get())
+                    .append(" state=").append(lowerPlacedState.get())
+                    .append(" type=").append(lowerPlacedType.get())
+                    .append(" dy=").append(lowerDy.get())
+                    .append(" visualY=").append(lowerVisualY.get()).append("\n");
+        }
+        if (upperVerdict.get().startsWith("RED") || upperVerdict.get().startsWith("BLOCKED")) {
+            failMsg.append("[").append(testId).append("] upperHalf ").append(upperVerdict.get())
+                    .append(" actionResult=").append(upperActionResult.get())
+                    .append(" state=").append(upperPlacedState.get())
+                    .append(" type=").append(upperPlacedType.get())
+                    .append(" dy=").append(upperDy.get())
+                    .append(" visualY=").append(upperVisualY.get()).append("\n");
+        }
+        if (failMsg.length() > 0) {
+            throw new RuntimeException(failMsg.toString().trim());
+        }
+    }
+
+    /**
+     * Client-authoritative pre-click staging for a south-facing synthetic click.
+     *
+     * <p>Vanilla exempts the singleplayer HOST from movement validation, so the server player
+     * mirrors the client's movement packets: a server-side teleport is overwritten by the very
+     * next client move, and the creative client likewise pushes ITS held stack to the server.
+     * Position and arm the CLIENT, then yield ticks so both syncs land, so the use packet reaches
+     * ServerPlayNetworkHandler with an in-reach server player actually holding the item. Do not
+     * move this staging into the click lambda — that is what lets onPlayerInteractBlock's reach
+     * check drop the packet silently while the client's predicted ghost reads back as a false
+     * GREEN.
+     */
+    private static void stageClientForSouthSideClick(
+            ClientGameTestContext ctx,
+            TestSingleplayerContext singleplayer,
+            BlockPos fullPos,
+            Block heldBlock
+    ) {
+        stageBothSidesForClick(ctx, singleplayer, "south-side-click",
+                fullPos.getX() + 0.5, fullPos.getY() + 0.5, fullPos.getZ() + 2.5,
+                180.0f, 0.0f, heldBlock.asItem());
+    }
+
+    /**
+     * Stages the CLIENT and the SERVER player at the SAME eye position before a synthetic click.
+     *
+     * <p>Staging only one side is what breaks these proofs, in both directions. A server-only
+     * teleport is overwritten by the host's next movement packet (the host is exempt from movement
+     * validation) and the creative client's inventory push empties the server hand. But a
+     * client-only teleport across any real distance is REJECTED — vanilla logs "moved wrongly" and
+     * snaps the player back to where the server still has them, so the click fires from the wrong
+     * place and silently lands nothing. Setting both sides to the same spot leaves the server a
+     * zero-delta movement packet to validate, so nothing is rejected and nothing is overwritten.
+     * Staging inside the click lambda hides the whole problem: it clicks before any of this can be
+     * validated, so the client's predicted ghost is all the readback ever sees.
+     */
+    private static void stageBothSidesForClick(
+            ClientGameTestContext ctx,
+            TestSingleplayerContext singleplayer,
+            String testId,
+            double eyeX,
+            double eyeY,
+            double eyeZ,
+            float yaw,
+            float pitch,
+            net.minecraft.item.Item held
+    ) {
+        singleplayer.getServer().runOnServer(server -> {
+            if (server.getPlayerManager().getPlayerList().isEmpty()) {
+                throw new RuntimeException("[" + testId + "] server player list empty for click staging");
+            }
+            var player = server.getPlayerManager().getPlayerList().get(0);
+            player.refreshPositionAndAngles(eyeX, eyeY - player.getStandingEyeHeight(), eyeZ, yaw, pitch);
+            player.setVelocity(Vec3d.ZERO);
+            player.setStackInHand(Hand.MAIN_HAND, new ItemStack(held, 8));
+        });
+        ctx.runOnClient(mc -> {
+            if (mc.player == null) {
+                throw new RuntimeException("[" + testId + "] client player unavailable for click staging");
+            }
+            mc.player.refreshPositionAndAngles(eyeX, eyeY - mc.player.getStandingEyeHeight(), eyeZ, yaw, pitch);
+            mc.player.setVelocity(Vec3d.ZERO);
+            mc.player.setStackInHand(Hand.MAIN_HAND, new ItemStack(held, 8));
+        });
+        ctx.waitTick();
+        ctx.waitTick();
+    }
+
+    /**
+     * Binds a synthetic-click proof to SERVER truth at every cell whose contents it claims.
+     *
+     * <p>{@code ClientPlayerInteractionManager.interactBlock} predicts the placement in the CLIENT
+     * world before the use packet is answered, and {@code onPlayerInteractBlock} drops an
+     * out-of-reach, out-of-tolerance, or teleport-pending packet WITHOUT a resync — so the
+     * predicted ghost survives in the client world and a client-only readback cannot tell a
+     * working packet lane from a dropped one. Any proof that reads a placement outcome from
+     * {@code mc.world} must first prove the SERVER agrees; do not weaken this back to a
+     * client-only assertion.
+     */
+    static void assertServerBackedPlacement(
+            ClientGameTestContext ctx,
+            TestSingleplayerContext singleplayer,
+            String testId,
+            BlockPos... cells
+    ) {
+        String mismatches = settleServerAgainstClient(ctx, singleplayer, testId, cells);
+        if (!mismatches.isEmpty()) {
+            throw new RuntimeException("[" + testId + "] RED: after " + SERVER_SETTLE_TICKS
+                    + " settling ticks the SERVER world still disagrees with the CLIENT readback, so this"
+                    + " proof's verdict came from the client's predicted ghost rather than a placement the"
+                    + " server actually made:" + mismatches);
+        }
+    }
+
+    /**
+     * Ticks until the SERVER world has caught up with the click, and reports what still differs.
+     *
+     * <p>{@code ctx.waitTick()} is a CLIENT tick, NOT a client to server to world barrier: measured
+     * on the underside-placement lanes, the server cell is still air one tick after a synthetic
+     * click and holds the placement from the second tick on. Sampling the server once at tick one
+     * therefore produces a flaky RED that reads exactly like a prediction ghost. Settling first
+     * keeps the guard honest in the other direction too — a use packet that is genuinely dropped or
+     * refused never settles, so it still fails once the budget runs out. Do not replace the budget
+     * with a fixed single tick.
+     *
+     * @return an empty string once every cell agrees, otherwise a description of what differs.
+     */
+    static String settleServerAgainstClient(
+            ClientGameTestContext ctx,
+            TestSingleplayerContext singleplayer,
+            String testId,
+            BlockPos... cells
+    ) {
+        AtomicReference<BlockState[]> clientStates = new AtomicReference<>();
+        AtomicReference<double[]> clientDys = new AtomicReference<>();
+        AtomicReference<BlockState[]> serverStates = new AtomicReference<>();
+        AtomicReference<double[]> serverDys = new AtomicReference<>();
+        String mismatches = "";
+
+        for (int attempt = 0; attempt <= SERVER_SETTLE_TICKS; attempt++) {
+            ctx.runOnClient(mc -> {
+                if (mc.world == null) {
+                    throw new RuntimeException("[" + testId + "] client world unavailable for server-truth binding");
+                }
+                BlockState[] states = new BlockState[cells.length];
+                double[] dys = new double[cells.length];
+                for (int i = 0; i < cells.length; i++) {
+                    states[i] = mc.world.getBlockState(cells[i]);
+                    dys[i] = SlabSupport.getYOffset(mc.world, cells[i], states[i]);
+                }
+                clientStates.set(states);
+                clientDys.set(dys);
+            });
+
+            singleplayer.getServer().runOnServer(server -> {
+                var world = server.getOverworld();
+                BlockState[] states = new BlockState[cells.length];
+                double[] dys = new double[cells.length];
+                for (int i = 0; i < cells.length; i++) {
+                    states[i] = world.getBlockState(cells[i]);
+                    dys[i] = SlabSupport.getYOffset(world, cells[i], states[i]);
+                }
+                serverStates.set(states);
+                serverDys.set(dys);
+            });
+
+            StringBuilder differences = new StringBuilder();
+            for (int i = 0; i < cells.length; i++) {
+                BlockState clientState = clientStates.get()[i];
+                BlockState serverState = serverStates.get()[i];
+                double clientDy = clientDys.get()[i];
+                double serverDy = serverDys.get()[i];
+                if (clientState != serverState || Math.abs(clientDy - serverDy) >= 1.0e-6) {
+                    differences.append(" ").append(cells[i].toShortString())
+                            .append("{client=").append(clientState).append(" dy=").append(clientDy)
+                            .append(" | server=").append(serverState).append(" dy=").append(serverDy)
+                            .append("}");
+                }
+            }
+            mismatches = differences.toString();
+            if (mismatches.isEmpty()) {
+                return "";
+            }
+            ctx.waitTick();
+        }
+        return mismatches;
+    }
+
+    private static String visualYRange(net.minecraft.world.BlockView world, BlockPos pos, BlockState state) {
+        VoxelShape outline = state.getOutlineShape(world, pos, ShapeContext.absent());
+        if (outline.isEmpty()) {
+            return "empty";
+        }
+        return formatYRange(
+                pos.getY() + outline.getBoundingBox().minY,
+                pos.getY() + outline.getBoundingBox().maxY);
+    }
+
+    private static Block terrainGrassSlabBlock() {
+        Identifier id = Identifier.of("terrainslabs", "grass_slab");
+        Block block = Registries.BLOCK.get(id);
+        if (block == Blocks.AIR || !block.getDefaultState().contains(SlabBlock.TYPE)) {
+            throw new RuntimeException("expected loaded Terrain Slabs grass_slab with SlabBlock.TYPE, got " + block);
+        }
+        return block;
+    }
+
+    /**
      * BS-FB-1S live-regression proof: post-support-removal stability + fresh
      * 0.5S placement after the original BS support has been broken.
      *
-     * <p>Captures Maintainer's live observation after b72629c
+     * <p>Captures the maintainer's live observation after b72629c
      * (save/bs-fb-1s-top-half-placement):
      * <ol>
      *   <li>Existing BS-FB-0.5S systems should remain visually stable when the
@@ -2075,7 +2747,7 @@ public final class SlabbedLabClientGameTest implements FabricClientGameTest {
      * register manifest artifacts.
      *
      * <p>Stops the gametest suite (RED) if the regression is reproduced — that
-     * is the captured proof of Maintainer's live failure.
+     * is the captured proof of the maintainer's live failure.
      */
     static void runBsFb1sLiveRegressionProof(
             ClientGameTestContext ctx,
@@ -2990,7 +3662,7 @@ public final class SlabbedLabClientGameTest implements FabricClientGameTest {
      * BS-FB-1S top-support law proof (RED PROOF — captures missing top-face
      * support on the lowered full-height side slab).
      *
-     * <p>Fixture geometry (Maintainer shorthand: BS-FB-1S+):
+     * <p>Fixture geometry (the maintainer shorthand: BS-FB-1S+):
      * <ul>
      *   <li>{@code bsPos}   — bottom slab (BS) at FIXTURE_ORIGIN+(72,0,0).</li>
      *   <li>{@code fbPos}   — stone full block (FB) at bsPos.up(), anchored

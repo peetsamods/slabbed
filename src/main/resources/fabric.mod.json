@@ -3,9 +3,12 @@
   "id": "slabbed",
   "version": "${version}",
   "name": "Slabbed",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "environment": "*",
   "entrypoints": {
+    "preLaunch": [
+      "com.slabbed.SlabbedDevMixinBootstrap"
+    ],
     "main": [
       "com.slabbed.Slabbed"
     ],
@@ -23,11 +26,8 @@
     }
   ],
   "depends": {
-    "fabricloader": "*",
-    "fabric-api": "*",
-    "minecraft": "1.21.11"
-  },
-  "recommends": {
-    "indium": "*"
+    "fabricloader": ">=0.16.0",
+    "fabric-api": ">=0.134.1",
+    "minecraft": ">=1.21.9 <=1.21.11"
   }
 }
