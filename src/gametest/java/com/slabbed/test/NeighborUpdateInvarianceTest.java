@@ -1,6 +1,12 @@
 package com.slabbed.test;
 
 import com.slabbed.config.SlabbedConfig;
+import com.slabbed.mixed.MixedSlabEntity;
+import com.slabbed.mixed.MixedSlabs;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.anchor.SlabPlacementHeightAttachment;
 import com.slabbed.Slabbed;
@@ -239,6 +245,95 @@ public final class NeighborUpdateInvarianceTest {
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.WATER_BUCKET));
         test.assertTrue(Items.WATER_BUCKET.use(test.getLevel(), player, InteractionHand.MAIN_HAND)
                 .getResult().consumesAction(), "water bucket placement failed");
+    }
+
+    @GameTest(templateNamespace = "fabric-gametest-api-v1", template = TEMPLATE)
+    public void mixedMaterialsAndHeightSurviveReloadAndSupportRemoval(GameTestHelper test) {
+        var level = test.getLevel();
+        var pos = mixedSlabFixture(test);
+        var previous = SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults());
+        try {
+            var held = new ItemStack(Items.OAK_SLAB, 2);
+            test.assertTrue(held.useOn(mixedSlabContext(test, pos, held)).consumesAction(), "mixed placement should succeed");
+            var state = level.getBlockState(pos);
+            test.assertTrue(state.is(MixedSlabs.BLOCK.get()) && held.getCount() == 1, "the two slabs should share one cell");
+            if (!(level.getBlockEntity(pos) instanceof MixedSlabEntity entity) || entity.materials() == null) {
+                test.fail("the placed slab should contain both materials", pos);
+                return;
+            }
+            var lookups = level.registryAccess();
+            var reloaded = BlockEntity.loadStatic(pos, state, entity.saveWithFullMetadata(lookups), lookups);
+            test.assertTrue(reloaded instanceof MixedSlabEntity saved && entity.materials().equals(saved.materials()),
+                    "both material halves should survive an NBT reload");
+            test.assertTrue(entity.materials().bottom().is(Blocks.WAXED_CUT_COPPER_SLAB)
+                    && entity.materials().top().is(Blocks.OAK_SLAB), "both material halves should keep their order");
+            test.assertTrue(Block.getDrops(state, level, pos, entity).size() == 2, "the block should drop its two slabs");
+            level.removeBlock(pos.below(), false);
+            test.assertTrue(storedFact(level, pos).orElse(999) == -1
+                    && SlabSupport.getYOffset(level, pos, state) == -0.5d, "support removal must preserve the original height");
+            test.succeed();
+        } finally {
+            SlabbedConfig.setActiveForTesting(previous);
+        }
+    }
+
+    @GameTest(templateNamespace = "fabric-gametest-api-v1", template = TEMPLATE)
+    public void rejectedMixedPlacementPreservesOriginalSlabAndHeight(GameTestHelper test) {
+        var level = test.getLevel();
+        var pos = mixedSlabFixture(test);
+        var previous = SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults());
+        var veto = new MixedPlacementVeto(level, pos);
+        NeoForge.EVENT_BUS.register(veto);
+        try {
+            var held = new ItemStack(Items.OAK_SLAB, 2);
+            test.assertTrue(!held.useOn(mixedSlabContext(test, pos, held)).consumesAction(), "the placement should be canceled");
+            test.assertTrue(veto.seen, "the placement event must be reached");
+            test.assertTrue(held.getCount() == 2, "cancellation must refund the item");
+            test.assertTrue(level.getBlockState(pos).is(Blocks.WAXED_CUT_COPPER_SLAB), "cancellation must restore the original slab");
+            test.assertTrue(storedFact(level, pos).orElse(999) == -1, "cancellation must preserve the original height");
+            test.succeed();
+        } finally {
+            NeoForge.EVENT_BUS.unregister(veto);
+            SlabbedConfig.setActiveForTesting(previous);
+        }
+    }
+
+    private static BlockPos mixedSlabFixture(GameTestHelper test) {
+        var level = test.getLevel();
+        var pos = test.absolutePos(new BlockPos(4, 3, 4));
+        placeBottomSlab(level, pos.below());
+        level.setBlockAndUpdate(pos, Blocks.WAXED_CUT_COPPER_SLAB.defaultBlockState());
+        test.assertTrue(SlabPlacementHeightAttachment.putHalfSteps(level.getChunkAt(pos), pos, -1),
+                "the first slab needs a saved half-step");
+        return pos;
+    }
+
+    private static UseOnContext mixedSlabContext(GameTestHelper test, BlockPos pos, ItemStack held) {
+        var player = test.makeMockPlayer(GameType.SURVIVAL);
+        player.setShiftKeyDown(true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, held);
+        var hit = new BlockHitResult(new Vec3(pos.getX() + 0.5d, pos.getY(), pos.getZ() + 0.5d),
+                Direction.UP, pos, false);
+        return new UseOnContext(player, InteractionHand.MAIN_HAND, hit);
+    }
+
+    public static final class MixedPlacementVeto {
+        private final ServerLevel level;
+        private final BlockPos pos;
+        private boolean seen;
+
+        MixedPlacementVeto(ServerLevel level, BlockPos pos) {
+            this.level = level;
+            this.pos = pos;
+        }
+
+        @SubscribeEvent
+        public void onPlace(BlockEvent.EntityPlaceEvent event) {
+            if (event.getLevel() == level && event.getPos().equals(pos)) {
+                seen = true;
+                event.setCanceled(true);
+            }
+        }
     }
 
     private static void placeWithHeldItem(GameTestHelper ctx, Item item, BlockPos clicked, Direction face) {

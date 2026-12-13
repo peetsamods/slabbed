@@ -12,6 +12,7 @@ import com.mojang.serialization.Codec;
 import com.slabbed.Slabbed;
 import com.slabbed.compat.CompatHooks;
 import com.slabbed.compat.relativeblocks.RelativeBlocksCompat;
+import com.slabbed.mixed.MixedSlabBlock;
 import com.slabbed.util.SlabSupport;
 import com.slabbed.util.RuntimeDiagnostics;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -655,6 +656,13 @@ public final class SlabAnchorAttachment {
             return false;
         }
         if (oldState.getBlock() == newState.getBlock()) {
+            return true;
+        }
+        if (oldState.getBlock() instanceof SlabBlock && newState.getBlock() instanceof MixedSlabBlock) {
+            return true;
+        }
+        if (world instanceof Level level && level.restoringBlockSnapshots
+                && oldState.getBlock() instanceof MixedSlabBlock && newState.getBlock() instanceof SlabBlock) {
             return true;
         }
         if (!newState.getFluidState().isEmpty()) {

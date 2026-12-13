@@ -9,6 +9,7 @@ import com.slabbed.anchor.ClientRenderDyPrediction;
 import com.slabbed.anchor.SlabPlacementHeightAttachment;
 import com.slabbed.compat.CompatHooks;
 import com.slabbed.config.SlabbedConfig;
+import com.slabbed.mixed.MixedSlabs;
 import com.slabbed.util.PlacementDepthPolicy;
 import com.slabbed.util.SlabSupport;
 import com.slabbed.util.RuntimeDiagnostics;
@@ -597,6 +598,8 @@ public abstract class BlockItemPlacementIntentMixin {
         if (context == null) {
             return original.call(context);
         }
+        InteractionResult mixed = MixedSlabs.tryCombine((BlockItem) (Object) this, context);
+        if (mixed != InteractionResult.PASS) return mixed;
 
         RootPlacementAim aim = RootPlacementAim.capture(context);
         if (aim.decision().refusesPlacement()) {

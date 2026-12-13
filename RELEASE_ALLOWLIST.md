@@ -15,6 +15,8 @@ assets/
 assets/slabbed/
 assets/slabbed/lang/
 assets/slabbed/lang/en_us.json
+assets/slabbed/blockstates/
+assets/slabbed/blockstates/mixed_slab.json
 assets/slabbed/models/
 assets/slabbed/models/block/
 assets/slabbed/models/block/chain_ceiling_support.json
@@ -26,6 +28,13 @@ com/slabbed/config/SlabbedConfig.class
 com/slabbed/config/SlabbedConfig$PotSeat.class
 com/slabbed/network/
 com/slabbed/network/PlacementRulesPayload.class
+com/slabbed/mixed/
+com/slabbed/mixed/MixedSlabBlock.class
+com/slabbed/mixed/MixedSlabEntity.class
+com/slabbed/mixed/MixedSlabEntity$Materials.class
+com/slabbed/mixed/MixedSlabEntity$Placement.class
+com/slabbed/mixed/MixedSlabs.class
+com/slabbed/client/model/MixedSlabModel.class
 com/slabbed/anchor/
 com/slabbed/anchor/DeepDyConsentAttachment$ConsentSyncHandler.class
 com/slabbed/anchor/DeepDyConsentAttachment$GrantResult.class
@@ -203,6 +212,8 @@ assets/
 assets/slabbed/
 assets/slabbed/lang/
 assets/slabbed/lang/en_us.json
+assets/slabbed/blockstates/
+assets/slabbed/blockstates/mixed_slab.json
 assets/slabbed/models/
 assets/slabbed/models/block/
 assets/slabbed/models/block/chain_ceiling_support.json
@@ -268,6 +279,11 @@ com/slabbed/config/
 com/slabbed/config/SlabbedConfig.java
 com/slabbed/network/
 com/slabbed/network/PlacementRulesPayload.java
+com/slabbed/mixed/
+com/slabbed/mixed/MixedSlabBlock.java
+com/slabbed/mixed/MixedSlabEntity.java
+com/slabbed/mixed/MixedSlabs.java
+com/slabbed/client/model/MixedSlabModel.java
 com/slabbed/mixin/BlockOnPlacedAnchorMixin.java
 com/slabbed/mixin/BlockOnStateReplacedAnchorMixin.java
 com/slabbed/mixin/CarpetBlockMixin.java

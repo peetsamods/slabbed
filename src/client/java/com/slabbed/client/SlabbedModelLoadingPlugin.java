@@ -4,10 +4,13 @@ import com.slabbed.compat.relativeblocks.RelativeBlocksCompat;
 import com.slabbed.Slabbed;
 import com.slabbed.client.model.ChainCeilingGeometry;
 import com.slabbed.client.model.OffsetBlockStateModel;
+import com.slabbed.client.model.MixedSlabModel;
+import com.slabbed.mixed.MixedSlabs;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.client.resources.model.MultiPartBakedModel;
 import net.minecraft.client.resources.model.WeightedBakedModel;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.model.BakedModelWrapper;
 import net.neoforged.neoforge.client.model.IDynamicBakedModel;
@@ -22,6 +25,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 
 public final class SlabbedModelLoadingPlugin {
+    private static final ResourceLocation MIXED_SLAB_MODEL =
+            ResourceLocation.fromNamespaceAndPath(Slabbed.MOD_ID, MixedSlabs.PATH);
     private static final String MODEL_WRAPPER_PROOF_PROPERTY = "slabbed.neoforge.modelWrapperProof";
     private static final String FABRIC_BAKED_MODEL_INTERFACE =
             "net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel";
@@ -98,6 +103,10 @@ public final class SlabbedModelLoadingPlugin {
     }
 
     static BakedModel wrapModel(ModelResourceLocation id, BakedModel model) {
+        if (model != null && id != null && id.id().equals(MIXED_SLAB_MODEL)
+                && !ModelResourceLocation.INVENTORY_VARIANT.equals(id.getVariant())) {
+            return model instanceof OffsetBlockStateModel ? model : new OffsetBlockStateModel(new MixedSlabModel(model));
+        }
         if (isNamedClusterAdapter(model)) {
             return new OffsetBlockStateModel(model);
         }
