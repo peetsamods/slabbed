@@ -50,5 +50,16 @@
   "slabbed.report.blank_requested": "Blank GitHub issue requested; no report text was included in that link. Paste the copied report yourself. Slabbed has not submitted anything.",
   "slabbed.report.show_pause_button": "Show report button on pause screen",
   "slabbed.report.menu_preference_hint": "Saved immediately on this device. You can still open this reporter from Mod Menu, or Options without Mod Menu.",
-  "slabbed.report.preference_save_failed": "Could not save this setting. Your previous choice is unchanged."
+  "slabbed.report.preference_save_failed": "Could not save this setting. Your previous choice is unchanged.",
+  "slabbed.settings.brand": "SLABBED",
+  "slabbed.settings.tagline": "Put things on slabs!",
+  "slabbed.settings.building": "Building",
+  "slabbed.settings.reset": "Restore defaults",
+  "slabbed.settings.future": "Only new placements change. Existing builds stay where you put them.",
+  "slabbed.settings.stacking.on": "New slabs sit directly on the slab below.",
+  "slabbed.settings.stacking.off": "New slabs follow the normal block grid.",
+  "slabbed.settings.pot_seat.on": "Flower pots rest on the surface.",
+  "slabbed.settings.pot_seat.off": "Leave the usual gap above a bottom slab.",
+  "slabbed.settings.flush": "Sit flush",
+  "slabbed.settings.gap": "Vanilla gap"
 }

@@ -9,7 +9,8 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.network.chat.Component;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
@@ -44,10 +45,12 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
             ctx.runOnClient(client -> client.execute(() -> client.setScreenAndShow(new SlabbedSettingsScreen())));
             ctx.waitFor(client -> client.gui.screen() instanceof SlabbedSettingsScreen, 400);
 
+            ctx.waitTicks(4);
+            ctx.takeScreenshot("slabbed-building");
             // Cycling the control moves the PENDING value only: nothing is saved until Done.
             ctx.runOnClient(client -> {
-                press(optionButton(client));
-                press(stackingButton(client));
+                press(button(client, "slabbed.settings.pot_seat"));
+                press(button(client, "slabbed.settings.stacking"));
                 if (SlabbedConfig.get().potSeat() != SlabbedConfig.PotSeat.FLUSH) {
                     throw new AssertionError("cycling the control must not change the active config before "
                             + "Done is pressed; it already reads " + SlabbedConfig.get().potSeat());
@@ -71,9 +74,9 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
             ctx.runOnClient(client -> client.execute(() -> client.setScreenAndShow(new SlabbedSettingsScreen())));
             ctx.waitFor(client -> client.gui.screen() instanceof SlabbedSettingsScreen, 400);
             ctx.runOnClient(client -> {
-                press(optionButton(client));
-                press(stackingButton(client));
-                press(doneButton(client));
+                press(button(client, "slabbed.settings.pot_seat"));
+                press(button(client, "slabbed.settings.stacking"));
+                press(button(client, "gui.done"));
             });
             ctx.waitFor(client -> !(client.gui.screen() instanceof SlabbedSettingsScreen), 400);
             ctx.runOnClient(client -> {
@@ -104,32 +107,21 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
         return settings;
     }
 
-    private static CycleButton<?> optionButton(Minecraft client) {
-        for (GuiEventListener child : requireScreen(client).children()) {
-            if (child instanceof CycleButton<?> cycle) {
-                return cycle;
-            }
-        }
-        throw new AssertionError("the settings screen has no option control; its widgets were never added "
-                + "to the screen (visitWidgets is what puts the layout's widgets into children())");
+    private static Button button(Minecraft client, String key) {
+        Button found = find(requireScreen(client), Component.translatable(key).getString());
+        if (found == null) throw new AssertionError("Missing setting " + key);
+        return found;
     }
 
-    private static CycleButton<?> stackingButton(Minecraft client) {
-        for (GuiEventListener child : requireScreen(client).children()) {
-            if (child instanceof CycleButton<?> cycle && cycle.getValue() instanceof Boolean) {
-                return cycle;
+    private static Button find(ContainerEventHandler node, String label) {
+        for (GuiEventListener child : node.children()) {
+            if (child instanceof Button button && button.getMessage().getString().startsWith(label)) return button;
+            if (child instanceof ContainerEventHandler group) {
+                Button found = find(group, label);
+                if (found != null) return found;
             }
         }
-        throw new AssertionError("the settings screen has no stacking switch");
-    }
-
-    private static Button doneButton(Minecraft client) {
-        for (GuiEventListener child : requireScreen(client).children()) {
-            if (child instanceof Button button) {
-                return button;
-            }
-        }
-        throw new AssertionError("the settings screen has no Done button");
+        return null;
     }
 
     /** Presses a button the way a keyboard confirmation does; no mouse position is involved. */
