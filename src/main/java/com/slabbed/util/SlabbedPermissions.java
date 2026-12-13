@@ -40,7 +40,8 @@ public final class SlabbedPermissions {
     private static MethodHandle resolveLegacy() {
         try {
             String runtimeName = FabricLoader.getInstance().getMappingResolver().mapMethodName(
-                    "intermediary", "net.minecraft.class_2168", "method_9259", "(I)Z");
+                    // PermissionLevelSource declares the legacy method inherited by ServerCommandSource.
+                    "intermediary", "net.minecraft.class_11456", "method_9259", "(I)Z");
             return MethodHandles.publicLookup().findVirtual(ServerCommandSource.class, runtimeName,
                     MethodType.methodType(boolean.class, int.class));
         } catch (NoSuchMethodException | IllegalAccessException e) {

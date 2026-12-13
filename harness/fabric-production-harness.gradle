@@ -42,6 +42,9 @@ sourceSets {
     }
     gametest {
         java.srcDirs = [file("../../src/gametest/java")]
+        // The standalone settings launcher creates its world through the build version's client API.
+        // The shared server suite and the production client boot proof do not use that launcher.
+        java.exclude("com/slabbed/client/SettingsClientProbe.java")
         resources.srcDirs = [file("../../src/gametest/resources")]
     }
 }

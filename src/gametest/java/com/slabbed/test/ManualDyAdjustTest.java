@@ -10,6 +10,7 @@ import net.minecraft.block.Blocks;
 import net.minecraft.network.packet.c2s.common.SyncedClientOptions;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.test.TestContext;
+import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 
 public final class ManualDyAdjustTest {
@@ -29,10 +30,10 @@ public final class ManualDyAdjustTest {
         test.assertTrue(result.outcome() == ManualDyAdjustServer.Outcome.APPLIED
                 && SlabPlacementDyAttachment.storedDy(world, target) == 0.0
                 && SlabPlacementDyAttachment.storedDy(world, adjacent) == -0.5,
-                "Raise must move one half step at the aimed block only");
+                Text.literal("Raise must move one half step at the aimed block only"));
         result = ManualDyAdjustServer.apply(player, adjacent, 1, stateId);
         test.assertTrue(result.outcome() == ManualDyAdjustServer.Outcome.DENIED_RATE,
-                "A second adjust in the same tick must leave the other stored block alone");
+                Text.literal("A second adjust in the same tick must leave the other stored block alone"));
         test.complete();
     }
 
@@ -45,16 +46,16 @@ public final class ManualDyAdjustTest {
         int id = Block.getRawIdFromState(world.getBlockState(target));
         var builder = player(test, target, true);
         test.assertTrue(ManualDyAdjustServer.apply(builder, target, -1, id).outcome()
-                == ManualDyAdjustServer.Outcome.DENIED_NO_FACT, "Natural blocks have no height to edit");
+                == ManualDyAdjustServer.Outcome.DENIED_NO_FACT, Text.literal("Natural blocks have no height to edit"));
         SlabPlacementDyAttachment.record(world, target, -0.5);
         test.assertTrue(ManualDyAdjustServer.apply(player(test, target, false), target, 1, id).outcome()
-                == ManualDyAdjustServer.Outcome.DENIED_PERMISSION, "Survival guests cannot change stored heights");
+                == ManualDyAdjustServer.Outcome.DENIED_PERMISSION, Text.literal("Survival guests cannot change stored heights"));
         test.assertTrue(ManualDyAdjustServer.apply(builder, target, 1, -1).outcome()
-                == ManualDyAdjustServer.Outcome.DENIED_STALE_TARGET, "A changed block cannot inherit a stale request");
+                == ManualDyAdjustServer.Outcome.DENIED_STALE_TARGET, Text.literal("A changed block cannot inherit a stale request"));
         test.assertTrue(ManualDyAdjustServer.apply(builder, target, -1, id).outcome()
-                == ManualDyAdjustServer.Outcome.DENIED_NO_SUPPORT, "Lower cannot sink a block through its support");
+                == ManualDyAdjustServer.Outcome.DENIED_NO_SUPPORT, Text.literal("Lower cannot sink a block through its support"));
         test.assertTrue(SlabPlacementDyAttachment.storedDy(world, target) == -0.5,
-                "Rejected requests must preserve the stored position");
+                Text.literal("Rejected requests must preserve the stored position"));
         test.complete();
     }
 

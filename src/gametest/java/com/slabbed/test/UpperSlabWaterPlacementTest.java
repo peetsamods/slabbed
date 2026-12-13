@@ -14,6 +14,7 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.state.property.Properties;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.test.TestContext;
+import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.GameMode;
@@ -28,11 +29,11 @@ public final class UpperSlabWaterPlacementTest {
             BlockPos pos = upperSlab(context);
             PlayerEntity player = playerAbove(context, pos);
             useBucket(player, Items.WATER_BUCKET);
-            context.assertTrue(context.getWorld().getFluidState(pos.up()).isStill(), "Expected source above the slab");
-            context.assertTrue(context.getWorld().getFluidState(pos).isEmpty(), "The slab should stay dry");
+            context.assertTrue(context.getWorld().getFluidState(pos.up()).isStill(), Text.literal("Expected source above the slab"));
+            context.assertTrue(context.getWorld().getFluidState(pos).isEmpty(), Text.literal("The slab should stay dry"));
             useBucket(player, Items.BUCKET);
-            context.assertTrue(context.getWorld().getFluidState(pos.up()).isEmpty(), "Expected to collect the source");
-            context.assertTrue(context.getWorld().getBlockState(pos).isOf(Blocks.STONE_SLAB), "The slab must remain");
+            context.assertTrue(context.getWorld().getFluidState(pos.up()).isEmpty(), Text.literal("Expected to collect the source"));
+            context.assertTrue(context.getWorld().getBlockState(pos).isOf(Blocks.STONE_SLAB), Text.literal("The slab must remain"));
         } finally {
             SlabbedConfig.setActiveForTesting(previous);
         }
@@ -46,8 +47,8 @@ public final class UpperSlabWaterPlacementTest {
             BlockPos pos = upperSlab(context);
             useBucket(playerAbove(context, pos), Items.WATER_BUCKET);
             context.assertTrue(context.getWorld().getBlockState(pos).get(Properties.WATERLOGGED),
-                    "Vanilla waterlogging should fill the slab");
-            context.assertTrue(context.getWorld().getFluidState(pos.up()).isEmpty(), "The cell above should stay dry");
+                    Text.literal("Vanilla waterlogging should fill the slab"));
+            context.assertTrue(context.getWorld().getFluidState(pos.up()).isEmpty(), Text.literal("The cell above should stay dry"));
         } finally {
             SlabbedConfig.setActiveForTesting(previous);
         }
@@ -66,8 +67,8 @@ public final class UpperSlabWaterPlacementTest {
             player.setPitch(0.0f);
             useBucket(player, Items.WATER_BUCKET);
             context.assertTrue(context.getWorld().getBlockState(pos).get(Properties.WATERLOGGED),
-                    "A side click should fill the slab");
-            context.assertTrue(context.getWorld().getFluidState(pos.up()).isEmpty(), "The cell above should stay dry");
+                    Text.literal("A side click should fill the slab"));
+            context.assertTrue(context.getWorld().getFluidState(pos.up()).isEmpty(), Text.literal("The cell above should stay dry"));
         } finally {
             SlabbedConfig.setActiveForTesting(previous);
         }

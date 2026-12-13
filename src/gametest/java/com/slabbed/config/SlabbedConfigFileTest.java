@@ -5,6 +5,7 @@ import com.slabbed.network.PlacementRulesPayload;
 import net.minecraft.network.RegistryByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.test.TestContext;
+import net.minecraft.text.Text;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -36,13 +37,13 @@ public final class SlabbedConfigFileTest {
         try {
             PlacementRulesPayload.CODEC.encode(buf, new PlacementRulesPayload(rules));
             helper.assertTrue(PlacementRulesPayload.CODEC.decode(buf).rules().equals(rules),
-                    "Server rules must reach the client intact");
+                    Text.literal("Server rules must reach the client intact"));
             path = tempConfigFile();
             helper.assertTrue(SlabbedConfig.writeTo(path, rules) && rules.equals(SlabbedConfig.readFrom(path)),
-                    "All placement options should survive a restart");
+                    Text.literal("All placement options should survive a restart"));
             helper.assertTrue(!SlabbedConfig.apply(path.resolve("blocked.json"), rules)
                             && SlabbedConfig.get().equals(before) && SlabbedConfig.readFrom(path).equals(rules),
-                    "A failed save must preserve the active and saved settings");
+                    Text.literal("A failed save must preserve the active and saved settings"));
         } catch (IOException exception) {
             throw new AssertionError("Could not create the test config");
         } finally {
@@ -136,14 +137,14 @@ public final class SlabbedConfigFileTest {
                     SlabbedConfig.writeTo(file, expected);
                     SlabbedConfig loaded = SlabbedConfig.readFrom(file);
                     helper.assertTrue(expected.equals(loaded),
-                            "Settings must round-trip: expected " + expected + ", loaded " + loaded);
+                            Text.literal("Settings must round-trip: expected " + expected + ", loaded " + loaded));
                 }
             }
             Files.writeString(file, "{\"formatVersion\":1,\"potSeat\":\"VANILLA_FLOAT\"}");
             SlabbedConfig previousFormat = SlabbedConfig.readFrom(file);
             helper.assertTrue(previousFormat.automaticSlabStacking()
                             && previousFormat.potSeat() == SlabbedConfig.PotSeat.VANILLA_FLOAT,
-                    "A config without the stacking setting should keep its previous placement behavior");
+                    Text.literal("A config without the stacking setting should keep its previous placement behavior"));
         } catch (IOException exception) {
             throw new AssertionError("could not create the temp config file: " + exception);
         } finally {

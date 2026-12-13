@@ -16,6 +16,7 @@ import net.minecraft.item.Items;
 import net.minecraft.item.ItemUsageContext;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.test.TestContext;
+import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
@@ -39,12 +40,12 @@ public final class MixedSlabPlacementTest {
             var hit = new BlockHitResult(new Vec3d(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5),
                     Direction.UP, pos, false);
             test.assertTrue(stack.useOnBlock(new ItemUsageContext(player, Hand.MAIN_HAND, hit)).isAccepted(),
-                    "The join surface should accept the other slab");
+                    Text.literal("The join surface should accept the other slab"));
             var state = world.getBlockState(pos);
             test.assertTrue(state.isOf(MixedSlabs.BLOCK) && stack.getCount() == 1,
-                    "Two materials should fill the same cell and consume one item");
+                    Text.literal("Two materials should fill the same cell and consume one item"));
             test.assertTrue(SlabSupport.getYOffset(world, pos, state) == -0.5d,
-                    "The original slab's visible location must be retained");
+                    Text.literal("The original slab's visible location must be retained"));
             if (!(world.getBlockEntity(pos) instanceof MixedSlabEntity entity)) {
                 test.throwGameTestException("Mixed slab block entity is missing");
                 return;
@@ -57,10 +58,10 @@ public final class MixedSlabPlacementTest {
             }
             test.assertTrue(restored.materials().bottom().isOf(Blocks.WAXED_CUT_COPPER_SLAB)
                             && restored.materials().top().isOf(Blocks.OAK_SLAB),
-                    "Both materials should survive save and load");
+                    Text.literal("Both materials should survive save and load"));
             var drops = Block.getDroppedStacks(state, world, pos, entity);
             test.assertTrue(drops.size() == 2 && drops.get(0).isOf(Items.WAXED_CUT_COPPER_SLAB)
-                    && drops.get(1).isOf(Items.OAK_SLAB), "Mining should recover both materials");
+                    && drops.get(1).isOf(Items.OAK_SLAB), Text.literal("Mining should recover both materials"));
 
             SlabbedConfig.setActiveForTesting(SlabbedConfig.defaults().withMixing(false));
             BlockPos separate = pos.east(2);
@@ -70,10 +71,10 @@ public final class MixedSlabPlacementTest {
             stack.useOnBlock(new ItemUsageContext(player, Hand.MAIN_HAND, otherHit));
             test.assertTrue(world.getBlockState(separate).isOf(Blocks.STONE_SLAB)
                     && world.getBlockState(separate.up()).isOf(Blocks.OAK_SLAB),
-                    "Disabling mixed slabs should stack a new slab separately");
+                    Text.literal("Disabling mixed slabs should stack a new slab separately"));
             test.assertTrue(world.getBlockState(pos).isOf(MixedSlabs.BLOCK)
                     && SlabSupport.getYOffset(world, pos, state) == -0.5d,
-                    "Disabling mixed slabs must leave saved builds alone");
+                    Text.literal("Disabling mixed slabs must leave saved builds alone"));
         } finally {
             SlabbedConfig.setActiveForTesting(rules);
         }

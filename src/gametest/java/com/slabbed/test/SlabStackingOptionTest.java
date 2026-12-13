@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.test.TestContext;
+import net.minecraft.text.Text;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Hand;
 import net.minecraft.entity.player.PlayerEntity;
@@ -41,7 +42,7 @@ public final class SlabStackingOptionTest {
             SlabPlacementDyAttachment.writeBatch(level, java.util.Map.of(merge, Double.doubleToRawLongBits(-0.5d)));
             placeTop(helper, Items.STONE_SLAB, merge, merge.getY());
             helper.assertTrue(level.getBlockState(merge).get(SlabBlock.TYPE) == SlabType.DOUBLE,
-                    "Same-material halves should still merge when stacking is off");
+                    Text.literal("Same-material halves should still merge when stacking is off"));
             assertDy(helper, level, merge, -0.5d);
 
             SlabbedConfig.setActiveForTesting(SlabbedConfig.get().withAutomaticSlabStacking(true));
@@ -91,7 +92,7 @@ public final class SlabStackingOptionTest {
             var merge = bottomSlab(helper, 11);
             placeTop(helper, Items.STONE_SLAB, merge, merge.getY() + 0.5);
             helper.assertTrue(level.getBlockState(merge).get(SlabBlock.TYPE) == SlabType.DOUBLE,
-                    "An excluded slab must still merge with its other half");
+                    Text.literal("An excluded slab must still merge with its other half"));
         } finally {
             SlabbedConfig.setActiveForTesting(old);
         }
@@ -139,13 +140,13 @@ public final class SlabStackingOptionTest {
                 new Vec3d(owner.getX() + 0.5d, y, owner.getZ() + 0.5d),
                 Direction.UP, owner, false);
         helper.assertTrue(stack.useOnBlock(new ItemUsageContext(player, Hand.MAIN_HAND, hit)).isAccepted(),
-                "The top-face placement should succeed");
+                Text.literal("The top-face placement should succeed"));
     }
 
     private static void assertDy(TestContext helper, ServerWorld level, BlockPos pos, double expected) {
         double stored = SlabPlacementDyAttachment.storedDy(level, pos);
         double visible = SlabSupport.getYOffset(level, pos, level.getBlockState(pos));
         helper.assertTrue(stored == expected && visible == expected,
-                "Expected a stored and visible height of " + expected + ", got " + stored + " and " + visible);
+                Text.literal("Expected a stored and visible height of " + expected + ", got " + stored + " and " + visible));
     }
 }
