@@ -1,8 +1,9 @@
 package com.slabbed.test;
 
 import com.slabbed.anchor.SlabAnchorAttachment;
-import com.slabbed.util.SlabSupport;
 import com.slabbed.gametest.GameTest;
+import com.slabbed.util.SlabEnsembleCoherence;
+import com.slabbed.util.SlabSupport;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -11,10 +12,14 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -45,6 +50,84 @@ public final class EnsemblePlacementCoherenceTest {
     private static void onPlaced(ServerLevel w, BlockPos pos) {
         SlabAnchorAttachment.addAnchor(w, pos, w.getBlockState(pos));
         SlabAnchorAttachment.freezeLoweredOnPlace(w, pos, w.getBlockState(pos));
+    }
+
+    @GameTest(structure = "slabbed_gametest:empty")
+    public void fenceGateUsesBuildClearanceUnderAnUpsideDownStair(GameTestHelper helper) {
+        boolean priorMode = SlabAnchorAttachment.FROZEN_DY_ENABLED;
+        SlabAnchorAttachment.FROZEN_DY_ENABLED = true;
+        try {
+            checkGateClearance(helper, false, 0.0d, 0.0d, 0.0f, true);
+            checkGateClearance(helper, true, 0.0d, 0.0d, 0.0f, true);
+            checkGateClearance(helper, true, 0.0d, 0.0d, 90.0f, true);
+            checkGateClearance(helper, true, -0.5d, -0.5d, 0.0f, true);
+            checkGateClearance(helper, true, 0.0d, -0.5d, 0.0f, false);
+        } finally {
+            SlabAnchorAttachment.FROZEN_DY_ENABLED = priorMode;
+        }
+        helper.succeed();
+    }
+
+    private static void checkGateClearance(GameTestHelper helper, boolean hasStair, double wallDy,
+                                           double stairDy, float yaw, boolean shouldPlace) {
+        ServerLevel world = helper.getLevel();
+        BlockPos gate = helper.absolutePos(new BlockPos(3, 2, 3));
+        BlockPos wall = gate.north();
+        BlockPos ceiling = gate.above();
+        world.setBlock(gate, Blocks.AIR.defaultBlockState(), 3);
+        world.setBlock(wall, Blocks.BIRCH_PLANKS.defaultBlockState(), 3);
+        SlabAnchorAttachment.writePlacementDy(world, wall, wallDy);
+        BlockState ceilingState = hasStair
+                ? Blocks.MOSSY_STONE_BRICK_STAIRS.defaultBlockState()
+                        .setValue(BlockStateProperties.HALF, Half.TOP)
+                        .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST)
+                : Blocks.AIR.defaultBlockState();
+        world.setBlock(ceiling, ceilingState, 3);
+        if (hasStair) {
+            SlabAnchorAttachment.writePlacementDy(world, ceiling, stairDy);
+        }
+
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setYRot(yaw);
+        ItemStack stack = new ItemStack(Items.BIRCH_FENCE_GATE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        BlockHitResult hit = new BlockHitResult(
+                Vec3.atCenterOf(wall).add(0, wallDy, 0.5), Direction.SOUTH, wall, false);
+        UseOnContext use = new UseOnContext(player, InteractionHand.MAIN_HAND, hit);
+        BlockState proposedGate = Blocks.BIRCH_FENCE_GATE.getStateForPlacement(new BlockPlaceContext(use));
+        boolean overlaps = SlabEnsembleCoherence.canonicalOpenTransitionEnvelopesOverlap(
+                proposedGate, gate, wallDy, ceilingState, ceiling, stairDy);
+        if (overlaps == shouldPlace) {
+            throw helper.assertionException("placement clearance must follow the gate body at the proposed height");
+        }
+        stack.useOn(use);
+
+        BlockState placed = world.getBlockState(gate);
+        if (!ceilingState.equals(world.getBlockState(ceiling))
+                || Math.abs(SlabSupport.getYOffset(world, ceiling, ceilingState) - stairDy) > EPS) {
+            throw helper.assertionException("placing a gate must preserve the stair and its height");
+        }
+        if (!shouldPlace) {
+            if (!placed.isAir() || stack.getCount() != 1
+                    || SlabAnchorAttachment.rawPlacementDyFact(world, gate).present()) {
+                throw helper.assertionException("a stair that overlaps the gate body must still block placement");
+            }
+            return;
+        }
+        if (!placed.is(Blocks.BIRCH_FENCE_GATE) || !stack.isEmpty()
+                || Math.abs(SlabSupport.getYOffset(world, gate, placed) - wallDy) > EPS) {
+            throw helper.assertionException("the gate should fit at the wall's height without the invisible barrier veto");
+        }
+        if (Math.abs(SlabSupport.unloweredCollisionShape(placed, world, gate).max(Direction.Axis.Y) - 1.5d) > EPS) {
+            throw helper.assertionException("the closed gate must keep its full-height movement barrier");
+        }
+        BlockHitResult gateHit = new BlockHitResult(Vec3.atCenterOf(gate), Direction.SOUTH, gate, false);
+        placed.useWithoutItem(world, player, gateHit);
+        BlockState opened = world.getBlockState(gate);
+        if (!opened.getValue(BlockStateProperties.OPEN)
+                || Math.abs(SlabSupport.getYOffset(world, gate, opened) - wallDy) > EPS) {
+            throw helper.assertionException("opening the gate must preserve its placement height");
+        }
     }
 
     @GameTest(structure = "slabbed_gametest:empty")

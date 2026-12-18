@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
@@ -269,8 +270,8 @@ public final class SlabEnsembleCoherence {
      * Does either block's canonical {@code OPEN=false}/{@code OPEN=true} collision envelope strictly
      * overlap the other's at their immutable world-space landing offsets? At least one state must own
      * {@link BlockStateProperties#OPEN}; a state without it contributes its one unchanged collision
-     * shape. Toggling OPEN through {@link BlockState#setValue} deliberately preserves every other
-     * property, including POWERED, facing, half, and hinge.
+     * shape. For closed fence gates, only the height occupied by the gate body contributes.
+     * Toggling OPEN through {@link BlockState#setValue} preserves POWERED, facing, half, and hinge.
      *
      * <p>This is a pure admission classifier: collision shapes are queried context-free at origin,
      * each cell position and dy are applied exactly once, and face/edge/corner contact remains legal.
@@ -334,7 +335,11 @@ public final class SlabEnsembleCoherence {
         if (!state.hasProperty(BlockStateProperties.OPEN)) {
             return vanillaCollisionShape(state);
         }
-        VoxelShape closed = vanillaCollisionShape(state.setValue(BlockStateProperties.OPEN, false));
+        BlockState closedState = state.setValue(BlockStateProperties.OPEN, false);
+        VoxelShape closed = vanillaCollisionShape(closedState);
+        if (closedState.getBlock() instanceof FenceGateBlock) {
+            closed = placementBodyShape(closedState, closed);
+        }
         VoxelShape open = vanillaCollisionShape(state.setValue(BlockStateProperties.OPEN, true));
         return Shapes.or(closed, open);
     }
