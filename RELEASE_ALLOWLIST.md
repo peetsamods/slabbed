@@ -110,6 +110,7 @@ anything. The split above puts the fine granularity only where a leak has actual
 | `com/slabbed/mixin/ChiseledBookShelfHitMixin` | Bookshelf insertion and removal select the slot on the drawn front face. |
 | `com/slabbed/mixin/SidePlacementHalfMixin` | Side placement selects stair and trapdoor halves from the visible support face. |
 | `com/slabbed/mixin/CushionRestsOnDrawnTopMixin` | A cushion may rest on a lowered block's drawn top. |
+| `com/slabbed/mixin/BackportedCushionFacesMixin` | Cushion face visibility follows the drawn block surfaces on the supported Fabric 26.2 backport. |
 | `com/slabbed/mixin/DecoratedPotParticleMixin` | Particle origin follows the lowered block. |
 | `com/slabbed/mixin/EntityLoweredFootstepMixin` | Footstep vibrations respect a lowered dampening surface actually touching the feet. |
 | `com/slabbed/mixin/FencePaneSlabConnectionMixin` | Fence/pane connection against a lowered slab. |
@@ -156,6 +157,7 @@ anything. The split above puts the fine granularity only where a leak has actual
 
 | Entry | Reason |
 | --- | --- |
+| `com/slabbed/client/PersonalPlacementClient` | Local preference and prediction for servers that support personal block placement. |
 | `com/slabbed/client/SlabbedClient` | Client entrypoint (fabric.mod.json `client`). The dangling ScreenshotCaptureService/GapFillerOverlay reflective hooks were removed by the allowlist ruling; the remaining dev-only hook (DyFingerprintDump) is gated on `isDevelopmentEnvironment()` and resolves by reflection, so the release class holds no hard link to excluded classes. |
 | `com/slabbed/client/PlacementDyPredictionJournal` | The C3 client prediction journal — the shipped prediction/correction apply path. Carries the `debugCell()`/`CellDebug` observation seam on purpose: PlacementDyPredictionClientGameTest asserts journal cell state through it against the REAL shipped path, and there is no equivalent observation point outside the class. Inert unless called; nothing shipped calls it. |
 | `com/slabbed/client/IssueReport` | Reviewed report text, allowlisted client mod IDs/versions, and bounded GitHub draft URL. |
@@ -190,6 +192,7 @@ anything. The split above puts the fine granularity only where a leak has actual
 | `com/slabbed/network/PlacementDyPredictionEnvelopePayload` | Client→server prediction envelope. |
 | `com/slabbed/network/FrozenDyModePayload` | Server→client join notice of which way this side's stored-height compatibility flag is set (maintainer ruling, 2026-09-06). |
 | `com/slabbed/network/PlacementRulesPayload` | Server placement rules for compatible clients. |
+| `com/slabbed/network/PersonalPlacementPayload` | Negotiates personal block placement and applies it to the sending connection. |
 | `com/slabbed/network/SlabStackingSettingPayload` | Optional server-to-client join setting for new slab placement prediction. |
 | `com/slabbed/mixed/MixedSlabs` | Mixed slab registration and explicit same-cell placement. |
 | `com/slabbed/mixed/MixedSlabBlock` | Full cell occupied by two slab materials. |

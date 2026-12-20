@@ -15,6 +15,7 @@ public final class SlabbedClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         PlacementDyPredictionJournal.init();
+        PersonalPlacementClient.init();
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(
                 com.slabbed.network.PlacementDyCorrectionPayload.TYPE,
                 (payload, context) -> {

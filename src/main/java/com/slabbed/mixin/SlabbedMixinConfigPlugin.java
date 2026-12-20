@@ -67,6 +67,7 @@ public final class SlabbedMixinConfigPlugin implements IMixinConfigPlugin {
     static final String MODERN_WIRE_MIXIN = "com.slabbed.mixin.RedstoneWireBlockMixin";
     static final String LEGACY_WIRE_MIXIN = "com.slabbed.mixin.LegacyRedStoneWireBlockMixin";
     static final String CUSHION_MIXIN = "com.slabbed.mixin.CushionRestsOnDrawnTopMixin";
+    private static final String BACKPORTED_CUSHION_FACES_MIXIN = "com.slabbed.mixin.BackportedCushionFacesMixin";
     /** Lithium's two block-collision sweepers, as resource paths — never class literals. */
     static final String LITHIUM_SWEEPER_SHAPE_CLASS =
             "net/caffeinemc/mods/lithium/common/entity/movement/ChunkAwareBlockCollisionSweeperVoxelShape";
@@ -94,6 +95,7 @@ public final class SlabbedMixinConfigPlugin implements IMixinConfigPlugin {
     private static final Logger LOGGER = LoggerFactory.getLogger("slabbed/mixin");
 
     private boolean modernMinecraft;
+    private boolean supportedCushionBackport;
 
     private boolean lithiumPresent;
     /** Decided by the byte probe on every startup; without Lithium the resource miss is a no-op. */
@@ -102,6 +104,9 @@ public final class SlabbedMixinConfigPlugin implements IMixinConfigPlugin {
     @Override
     public void onLoad(String mixinPackage) {
         this.modernMinecraft = com.slabbed.compat.MinecraftVersions.AT_LEAST_26_3;
+        this.supportedCushionBackport = !this.modernMinecraft && FabricLoader.getInstance().getModContainer("backport")
+                .map(mod -> "1.0.9+mc26.2".equals(mod.getMetadata().getVersion().getFriendlyString()))
+                .orElse(false);
         this.lithiumPresent = FabricLoader.getInstance().isModLoaded(LITHIUM_MOD_ID);
         this.lithiumSweeperSupported =
                 sweeperAsksCollisionContext(LITHIUM_SWEEPER_SHAPE_CLASS, SWEEPER_SHAPE_ENTRY)
@@ -128,6 +133,7 @@ public final class SlabbedMixinConfigPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (BACKPORTED_CUSHION_FACES_MIXIN.equals(mixinClassName)) return this.supportedCushionBackport;
         return !withheld(mixinClassName, this.lithiumPresent, this.lithiumSweeperSupported, this.modernMinecraft);
     }
 

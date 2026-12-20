@@ -1,5 +1,6 @@
 package com.slabbed.mixin;
 
+import com.slabbed.network.PersonalPlacementPayload;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
@@ -25,6 +26,7 @@ public abstract class BlockOnPlacedAnchorMixin {
     private void slabbed$recordSlabAnchor(Level world, BlockPos pos, BlockState state,
                                           LivingEntity placer, ItemStack stack,
                                           CallbackInfo ci) {
+        if (PersonalPlacementPayload.usesVanilla(placer)) return;
         SlabAnchorAttachment.addAnchor(world, pos, state);
         // FREEZE-ON-PLACE (LAW 1 (the placement law)): lock this placement's height so it never autonomously
         // pops afterwards — a lowered piece freezes its anchor (can't pop up when a source is

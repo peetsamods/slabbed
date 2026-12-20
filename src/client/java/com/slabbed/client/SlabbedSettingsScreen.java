@@ -43,10 +43,13 @@ public final class SlabbedSettingsScreen extends Screen {
     private SlabbedConfig draft = SlabbedConfig.get();
     private boolean locked;
     private boolean shared;
+    private boolean personalSupported;
+    private boolean personalDraft = PersonalPlacementClient.preferred();
 
     @Override
     public void tick() {
-        if (locked && (shared != SlabbedConfig.receivedServerRules()
+        if (locked && (personalSupported != PersonalPlacementClient.supported()
+                || shared != SlabbedConfig.receivedServerRules()
                 || !draft.equals(SlabbedConfig.effective(minecraft.level)))) rebuildWidgets();
     }
     private boolean saveFailed;
@@ -77,6 +80,7 @@ public final class SlabbedSettingsScreen extends Screen {
     @Override
     protected void init() {
         locked = minecraft.level != null && !minecraft.hasSingleplayerServer();
+        personalSupported = locked && PersonalPlacementClient.supported();
         if (locked) {
             draft = SlabbedConfig.effective(minecraft.level);
             shared = SlabbedConfig.receivedServerRules();
@@ -341,6 +345,10 @@ public final class SlabbedSettingsScreen extends Screen {
     }
 
     private void building() {
+        if (personalSupported) {
+            rows.addChild(new SettingRow("personal_placement", Illustration.BLOCK, () -> personalDraft,
+                    () -> personalDraft = !personalDraft));
+        }
         stacking();
         option("pot_seat", Illustration.POT, () -> draft.potSeat() == SlabbedConfig.PotSeat.FLUSH,
                 () -> draft = draft.withSeat(draft.potSeat() == SlabbedConfig.PotSeat.FLUSH
@@ -375,6 +383,10 @@ public final class SlabbedSettingsScreen extends Screen {
     }
 
     private void save() {
+        if (personalSupported && !PersonalPlacementClient.save(personalDraft)) {
+            saveFailed = true;
+            return;
+        }
         if (!locked && !draft.equals(SlabbedConfig.get())) {
             if (!SlabbedConfig.apply(draft)) {
                 saveFailed = true;

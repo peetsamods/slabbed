@@ -18,6 +18,7 @@
     "ChiseledBookShelfHitMixin",
     "SidePlacementHalfMixin",
     "CushionRestsOnDrawnTopMixin",
+    "BackportedCushionFacesMixin",
     "ClipContextBlockAccessor",
     "DecoratedPotParticleMixin",
     "EntityLoweredFootstepMixin",

@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.compat.CompatHooks;
+import com.slabbed.network.PersonalPlacementPayload;
 import com.slabbed.network.PlacementDyCorrectionServer;
 import com.slabbed.mixed.MixedSlabs;
 import com.slabbed.network.PlacementDyPredictionBridge;
@@ -136,6 +137,7 @@ public abstract class BlockItemPlacementIntentMixin {
     private static final class PlacementFrame {
         final RootAim rootAim;
         final boolean aimless;
+        final boolean vanillaPlacement;
         final LinkedHashMap<BlockPos, CellSnapshot> snapshots = new LinkedHashMap<>();
         BlockPlaceContext actualContext;
         BlockState placementState;
@@ -148,8 +150,9 @@ public abstract class BlockItemPlacementIntentMixin {
         boolean published;
         boolean recordAllowed;
 
-        PlacementFrame(RootAim rootAim) {
+        PlacementFrame(RootAim rootAim, boolean vanillaPlacement) {
             this.rootAim = rootAim;
+            this.vanillaPlacement = vanillaPlacement;
             this.aimless = rootAim == null;
         }
     }
@@ -166,9 +169,11 @@ public abstract class BlockItemPlacementIntentMixin {
     ) {
         int depth = C3_USE_ON_DEPTH.get();
         if (depth == 0) {
-            InteractionResult mixed = MixedSlabs.tryCombine((BlockItem) (Object) this, context);
-            if (mixed != InteractionResult.PASS) {
-                return mixed;
+            if (!PersonalPlacementPayload.usesVanilla(context.getPlayer())) {
+                InteractionResult mixed = MixedSlabs.tryCombine((BlockItem) (Object) this, context);
+                if (mixed != InteractionResult.PASS) {
+                    return mixed;
+                }
             }
             C3_ROOT_AIM.set(slabbed$c3CaptureRootAim(context));
         }
@@ -252,11 +257,13 @@ public abstract class BlockItemPlacementIntentMixin {
             BlockPlaceContext context,
             Operation<InteractionResult> original
     ) {
-        PlacementFrame frame = new PlacementFrame(C3_ROOT_AIM.get());
+        PlacementFrame frame = new PlacementFrame(C3_ROOT_AIM.get(),
+                PersonalPlacementPayload.usesVanilla(context.getPlayer()));
         Deque<PlacementFrame> frames = C3_PLACE_FRAMES.get();
         frames.push(frame);
         try {
-            BlockState convertedTrampledSupport = slabbed$convertTrampledSupportBeforePlacement(context);
+            BlockState convertedTrampledSupport = frame.vanillaPlacement
+                    ? null : slabbed$convertTrampledSupportBeforePlacement(context);
             InteractionResult result = original.call(context);
             if (convertedTrampledSupport != null && (result == null || !result.consumesAction())) {
                 // The placement failed after the conversion (an obstruction discovered inside
@@ -553,7 +560,10 @@ public abstract class BlockItemPlacementIntentMixin {
                 && primarySnapshot.priorState().getBlock() == finalState.getBlock()
                 && primarySnapshot.priorState().hasProperty(SlabBlock.TYPE)
                 && primarySnapshot.priorState().getValue(SlabBlock.TYPE) != SlabType.DOUBLE;
-        if (occupiedSingleSlabBecameDouble) {
+        boolean keptExistingBlock = frame.vanillaPlacement && primarySnapshot != null
+                && frame.actualContext.replacingClickedOnBlock()
+                && primarySnapshot.priorState().is(finalState.getBlock());
+        if (occupiedSingleSlabBecameDouble || keptExistingBlock) {
             SlabAnchorAttachment.PlacementDyFact priorBacking = primarySnapshot.priorBacking();
             double priorDy = priorBacking.present()
                     ? Double.longBitsToDouble(priorBacking.rawBits())
@@ -561,6 +571,8 @@ public abstract class BlockItemPlacementIntentMixin {
             rawBits = priorBacking.present() && Double.isFinite(priorDy)
                     ? priorBacking.rawBits()
                     : Double.doubleToRawLongBits(0.0d);
+        } else if (frame.vanillaPlacement) {
+            rawBits = Double.doubleToRawLongBits(0.0d);
         } else {
             LandingResolver.Family family = LandingResolver.classify(finalState);
             LandingResolver.PlacementResolution resolution = frame.rootAim == null
@@ -1494,7 +1506,7 @@ public abstract class BlockItemPlacementIntentMixin {
             UseOnContext context,
             CallbackInfoReturnable<InteractionResult> cir
     ) {
-        if (context.getClickedFace() != Direction.UP) {
+        if (PersonalPlacementPayload.usesVanilla(context.getPlayer()) || context.getClickedFace() != Direction.UP) {
             return;
         }
         Level level = context.getLevel();
@@ -1575,7 +1587,7 @@ public abstract class BlockItemPlacementIntentMixin {
     ) {
         BlockItem self = (BlockItem) (Object) this;
         slabbed$traceRepeatPlacementContext("useOn-head", context, context, "head");
-        if (!(self.getBlock() instanceof SlabBlock)) {
+        if (PersonalPlacementPayload.usesVanilla(context.getPlayer()) || !(self.getBlock() instanceof SlabBlock)) {
             return;
         }
         BlockPos targetPos = context.getClickedPos();
@@ -1637,7 +1649,7 @@ public abstract class BlockItemPlacementIntentMixin {
             CallbackInfoReturnable<InteractionResult> cir
     ) {
         BlockItem self = (BlockItem) (Object) this;
-        if (!(self.getBlock() instanceof SlabBlock)) {
+        if (PersonalPlacementPayload.usesVanilla(context.getPlayer()) || !(self.getBlock() instanceof SlabBlock)) {
             return;
         }
         Level level = context.getLevel();
@@ -1786,7 +1798,8 @@ public abstract class BlockItemPlacementIntentMixin {
             Operation<Boolean> original, @Local(argsOnly = true) BlockPlaceContext context
     ) {
         boolean unobstructed = original.call(world, state, pos, shapeContext);
-        if (unobstructed || !SlabAnchorAttachment.FROZEN_DY_ENABLED || context.getPlayer() == null) {
+        if (unobstructed || !SlabAnchorAttachment.FROZEN_DY_ENABLED || context.getPlayer() == null
+                || PersonalPlacementPayload.usesVanilla(context.getPlayer())) {
             return unobstructed;
         }
         RootAim rootAim = C3_ROOT_AIM.get();
@@ -1832,7 +1845,8 @@ public abstract class BlockItemPlacementIntentMixin {
 
         RootAim rootAim = C3_ROOT_AIM.get();
         LandingResolver.PlacementAim aim = rootAim == null ? null : rootAim.resolverAim();
-        if (aim == null || state == null) {
+        boolean vanillaPlacement = PersonalPlacementPayload.usesVanilla(context.getPlayer());
+        if (state == null || (aim == null && !vanillaPlacement)) {
             return true;
         }
 
@@ -1840,6 +1854,14 @@ public abstract class BlockItemPlacementIntentMixin {
         if (family == LandingResolver.Family.UNSUPPORTED
                 || LandingResolver.compatOwnsFinalState(state)) {
             return true;
+        }
+
+        if (vanillaPlacement) {
+            BlockPos pos = context.getClickedPos();
+            Level world = context.getLevel();
+            boolean mergesInPlace = context.replacingClickedOnBlock() && world.getBlockState(pos).is(state.getBlock());
+            return mergesInPlace || (!slabbed$hasUnsafeVerticalTranslationOverlap(world, pos, state, 0.0d)
+                    && !slabbed$overlapsVerticalOpenTransitionEnvelope(world, pos, state, 0.0d));
         }
 
         // This gate runs AFTER updatePlacementContext, so a relocated placement reaches it with the
@@ -1959,7 +1981,7 @@ public abstract class BlockItemPlacementIntentMixin {
             BlockState state,
             CallbackInfoReturnable<Boolean> cir
     ) {
-        if (!slabbed$isLoweredSlabFacePlacement(context, state)) {
+        if (PersonalPlacementPayload.usesVanilla(context.getPlayer()) || !slabbed$isLoweredSlabFacePlacement(context, state)) {
             return;
         }
 
@@ -1999,6 +2021,7 @@ public abstract class BlockItemPlacementIntentMixin {
             )
     )
     private UseOnContext slabbed$remapLoweredFullBlockSideHit(UseOnContext context) {
+        if (PersonalPlacementPayload.usesVanilla(context.getPlayer())) return context;
         COMPOUND_VISIBLE_SIDE_LOWER_INTENT.remove();
         COMPOUND_VISIBLE_SIDE_UPPER_INTENT.remove();
         COMPOUND_VISIBLE_SIDE_DOUBLE_INTENT.remove();
@@ -2500,7 +2523,9 @@ public abstract class BlockItemPlacementIntentMixin {
         BlockPlaceContext actualContext = frame == null || frame.actualContext == null
                 ? context
                 : frame.actualContext;
-        slabbed$runLegacyMarkerAuthors(actualContext, cir);
+        if (!PersonalPlacementPayload.usesVanilla(actualContext.getPlayer())) {
+            slabbed$runLegacyMarkerAuthors(actualContext, cir);
+        }
         PlacementDyPredictionBridge.markTestPhase("markers_complete");
         if (frame != null) {
             frame.markerAuthorsCompleted = true;

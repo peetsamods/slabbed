@@ -1,5 +1,6 @@
 package com.slabbed.mixin;
 
+import com.slabbed.network.PersonalPlacementPayload;
 import com.slabbed.util.SlabSupport;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -26,7 +27,7 @@ public abstract class HangingSignAttachedMixin {
     private void slabbed$attachToTopSlab(BlockPlaceContext ctx,
                                           CallbackInfoReturnable<BlockState> cir) {
         BlockState result = cir.getReturnValue();
-        if (result == null) return;
+        if (result == null || PersonalPlacementPayload.usesVanilla(ctx.getPlayer())) return;
         Level world = ctx.getLevel();
         BlockPos placementPos = ctx.getClickedPos();
         BlockPos above = placementPos.above();

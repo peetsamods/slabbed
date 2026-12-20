@@ -1,12 +1,19 @@
 package com.slabbed.mixin.client;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.slabbed.util.MinecartRailFrame;
+import com.slabbed.util.RailSlopeProfile;
 import net.minecraft.client.renderer.entity.AbstractMinecartRenderer;
+import net.minecraft.client.renderer.entity.state.MinecartRenderState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.minecart.OldMinecartBehavior;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -28,16 +35,54 @@ import org.spongepowered.asm.mixin.injection.At;
  * THAT POINT ({@code MinecartRailFrame.toPhysicalAt}), so the front and back probes land on the
  * drawn slope and the cart tilts along a fitted rail (maintainer ruling, 2026-09-28).
  *
- * <p>Null-safe in both directions: an unresolved probe stays null so the renderer's own guard and
- * its front/back fallbacks behave exactly as vanilla.
+ * <p>The synced seat belongs to the latest cart position. An interpolated position can still be
+ * over the preceding lowered rail, so all three probes share a check for that rail when the
+ * ordinary lookup misses.
  */
 @Mixin(AbstractMinecartRenderer.class)
 public abstract class MinecartRendererRailFrameMixin {
 
+    private static final String OLD_EXTRACT_STATE = "oldExtractState(Lnet/minecraft/world/entity/vehicle/minecart/AbstractMinecart;"
+            + "Lnet/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior;"
+            + "Lnet/minecraft/client/renderer/entity/state/MinecartRenderState;F)V";
+
+    @ModifyExpressionValue(method = OLD_EXTRACT_STATE, require = 1, allow = 1,
+            at = @At(value = "FIELD",
+                    target = "Lnet/minecraft/client/renderer/entity/state/MinecartRenderState;y:D"))
+    private static double slabbed$railRenderProbeY(double physicalY,
+            @Local(argsOnly = true) AbstractMinecart cart,
+            @Local(argsOnly = true) MinecartRenderState state) {
+        double dy = MinecartRailFrame.dyOf(cart);
+        double logicalY = physicalY - dy;
+        if (dy == 0.0d) {
+            return logicalY;
+        }
+        Level level = cart.level();
+        if (MinecartRailFrame.railCellAt(level, state.x, logicalY, state.z) != null) {
+            return logicalY;
+        }
+
+        BlockPos rail = BlockPos.containing(state.x, logicalY, state.z).above();
+        BlockState railState = level.getBlockState(rail);
+        if (!RailSlopeProfile.isRail(railState)) {
+            return logicalY;
+        }
+        double seat = MinecartRailFrame.seatOf(level, rail, railState);
+        if (seat >= 0.0d) {
+            return logicalY;
+        }
+        RailSlopeProfile.Profile profile = RailSlopeProfile.resolve(level, rail, railState);
+        if (profile == null) {
+            return logicalY;
+        }
+        double alongRail = profile.axis() == Direction.Axis.X ? state.x - rail.getX() : state.z - rail.getZ();
+        double drawnCartY = rail.getY() + seat + profile.heightAt(alongRail) + 1.0d / 16.0d;
+        // Only recover the straight lowered rail the interpolated cart is still riding.
+        return Math.abs(physicalY - drawnCartY) <= 1.0d / 8.0d ? rail.getY() + 0.5d : logicalY;
+    }
+
     @WrapOperation(
-            method = "oldExtractState(Lnet/minecraft/world/entity/vehicle/minecart/AbstractMinecart;"
-                    + "Lnet/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior;"
-                    + "Lnet/minecraft/client/renderer/entity/state/MinecartRenderState;F)V",
+            method = OLD_EXTRACT_STATE,
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior;"
                            + "getPos(DDD)Lnet/minecraft/world/phys/Vec3;"))
@@ -49,14 +94,12 @@ public abstract class MinecartRendererRailFrameMixin {
         if (dy == 0.0d) {
             return original.call(behavior, x, y, z);
         }
-        return MinecartRailFrame.toPhysicalAt(cart, cart.level(), original.call(behavior, x, y - dy, z));
+        return MinecartRailFrame.toPhysicalAt(cart, cart.level(), original.call(behavior, x, y, z));
     }
 
     /** Two call sites — the front and back slope probes. One handler covers both; no ordinal. */
     @WrapOperation(
-            method = "oldExtractState(Lnet/minecraft/world/entity/vehicle/minecart/AbstractMinecart;"
-                    + "Lnet/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior;"
-                    + "Lnet/minecraft/client/renderer/entity/state/MinecartRenderState;F)V",
+            method = OLD_EXTRACT_STATE,
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior;"
                            + "getPosOffs(DDDD)Lnet/minecraft/world/phys/Vec3;"))
@@ -68,6 +111,6 @@ public abstract class MinecartRendererRailFrameMixin {
         if (dy == 0.0d) {
             return original.call(behavior, x, y, z, offs);
         }
-        return MinecartRailFrame.toPhysicalAt(cart, cart.level(), original.call(behavior, x, y - dy, z, offs));
+        return MinecartRailFrame.toPhysicalAt(cart, cart.level(), original.call(behavior, x, y, z, offs));
     }
 }

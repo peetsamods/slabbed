@@ -107,6 +107,22 @@ public final class MinecartRenderRailSnapClientGameTest implements FabricClientG
                     throw new AssertionError("on a flat run the slope probes must average to the drawn seat "
                             + drawnSeat + ", got " + probeAverage);
                 }
+
+                // The latest synced seat can arrive before the client finishes rendering the
+                // preceding position. That position still belongs to the same lowered rail.
+                ((RailSeatDyHolder) cart).slabbed$bindRailSeatDy(-0.125d);
+                MinecartRenderState recovered = extractRenderState(client, cart);
+                if (recovered.posOnRail == null || recovered.frontPos == null || recovered.backPos == null
+                        || Math.abs(recovered.posOnRail.y - drawnSeat) > EPSILON
+                        || Math.abs(recovered.frontPos.x - recovered.backPos.x) < 0.5d) {
+                    throw new AssertionError("a stale interpolation seat must not drop the rail or its slope probes");
+                }
+
+                cart.setPos(cart.getX(), cart.getY() - 0.5d, cart.getZ());
+                MinecartRenderState offRail = extractRenderState(client, cart);
+                if (offRail.posOnRail != null) {
+                    throw new AssertionError("the renderer must not snap a cart well below a lowered rail onto it");
+                }
                 Slabbed.LOGGER.info(CLIENT_GAMETEST_PASS);
             });
         }

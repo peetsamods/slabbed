@@ -1,6 +1,6 @@
 package com.slabbed.mixin.client;
 
-import com.slabbed.util.SlabSupport;
+import com.slabbed.client.ClientDy;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.TerrainParticle;
@@ -21,14 +21,6 @@ public abstract class TerrainParticleLightProbeMixin {
     private BlockPos slabbed$terrainLightProbe(double x, double y, double z) {
         BlockPos pos = BlockPos.containing(x, y, z);
         if (!((Object) this instanceof TerrainParticle)) return pos;
-        // Bound the same lowered-owner window used by the geometry checks.
-        for (int step = 0; step < 16 && level.hasChunkAt(pos); step++) {
-            var state = level.getBlockState(pos);
-            if (state.isAir()) return pos;
-            double dy = SlabSupport.getYOffset(level, pos, state);
-            if (!Double.isFinite(dy) || dy >= 0 || y < pos.getY() + 1 + dy) return pos;
-            pos = pos.above();
-        }
-        return pos;
+        return ClientDy.lightProbeAboveLoweredBlocks(level, pos, y);
     }
 }

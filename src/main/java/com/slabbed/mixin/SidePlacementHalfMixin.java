@@ -1,5 +1,6 @@
 package com.slabbed.mixin;
 
+import com.slabbed.network.PersonalPlacementPayload;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.slabbed.placement.LandingResolver;
 import net.minecraft.core.BlockPos;
@@ -18,7 +19,8 @@ public abstract class SidePlacementHalfMixin {
             target = "Lnet/minecraft/world/item/context/BlockPlaceContext;getClickLocation()Lnet/minecraft/world/phys/Vec3;"))
     private Vec3 slabbed$measureHalfFromVisibleFace(Vec3 hit, BlockPlaceContext context) {
         Direction face = context.getClickedFace();
-        if (face.getAxis().isVertical() || context.replacingClickedOnBlock()) {
+        if (PersonalPlacementPayload.usesVanilla(context.getPlayer())
+                || face.getAxis().isVertical() || context.replacingClickedOnBlock()) {
             return hit;
         }
         BlockPos owner = context.getClickedPos().relative(face.getOpposite());

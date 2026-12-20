@@ -15,6 +15,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SlabBlock;
@@ -42,7 +43,7 @@ public final class LoweredBandEntityLightClientGameTest implements FabricClientG
     private static final double LOWERED_DY = -0.5d;
     private static final double EPSILON = 1.0e-9d;
 
-    private record Fixture(BlockPos loweredStone, BlockPos flushStone, UUID loweredProbe, UUID flushProbe) {
+    private record Fixture(UUID loweredProbe, UUID flushProbe, Vec3 towerFeet) {
     }
 
     @Override
@@ -79,9 +80,32 @@ public final class LoweredBandEntityLightClientGameTest implements FabricClientG
                     throw new AssertionError("an entity on a lowered block's drawn top must be lit like the open air"
                             + " above it: lowered=" + describe(loweredLight) + " flush=" + describe(flushLight));
                 }
-                Slabbed.LOGGER.info(CLIENT_GAMETEST_PASS);
             });
+            verifyPlayerAboveDeepTower(ctx, singleplayer, fixture);
+            Slabbed.LOGGER.info(CLIENT_GAMETEST_PASS);
         }
+    }
+
+    private static void verifyPlayerAboveDeepTower(
+            ClientGameTestContext ctx, TestSingleplayerContext singleplayer, Fixture fixture
+    ) {
+        Vec3 feet = fixture.towerFeet();
+        singleplayer.getServer().runOnServer(server ->
+                server.getPlayerList().getPlayers().getFirst().teleportTo(feet.x, feet.y, feet.z));
+        ctx.waitFor(client -> client.player != null && client.player.position().distanceToSqr(feet) < .01, 200);
+        ctx.waitTicks(5);
+        ctx.runOnClient(client -> {
+            BlockPos probe = BlockPos.containing(client.player.getLightProbePosition(1.0f));
+            if (client.level.getBrightness(LightLayer.SKY, probe) != 0) {
+                throw new AssertionError("the tower fixture must place the player's probe in a dark grid cell");
+            }
+            int tower = packedLight(client, client.player);
+            int flush = packedLight(client, findProbe(client.level, fixture.flushProbe()));
+            if (LightCoordsUtil.sky(tower) != LightCoordsUtil.sky(flush)) {
+                throw new AssertionError("a player above a deep lowered tower must see the same sky as the flush control: "
+                        + describe(tower) + " versus " + describe(flush));
+            }
+        });
     }
 
     private static Fixture buildFixture(ServerLevel level, BlockPos origin) {
@@ -106,7 +130,16 @@ public final class LoweredBandEntityLightClientGameTest implements FabricClientG
 
         UUID lowered = spawnProbe(level, centerAtY(loweredStone.above(), loweredStone.getY() + 1.0 + LOWERED_DY));
         UUID flush = spawnProbe(level, centerAtY(flushStone.above(), flushStone.getY() + 1.0));
-        return new Fixture(loweredStone, flushStone, lowered, flush);
+        BlockPos tower = origin.east(9);
+        double height = 0.0d;
+        for (int i = 0; i <= 20; i++) {
+            boolean slab = i < 20 && i % 2 == 0;
+            BlockPos cell = tower.above(i);
+            level.setBlock(cell, (slab ? Blocks.OAK_SLAB : Blocks.STONE).defaultBlockState(), Block.UPDATE_ALL);
+            SlabAnchorAttachment.writePlacementDy(level, cell, height - i);
+            height += slab ? 0.5d : 1.0d;
+        }
+        return new Fixture(lowered, flush, centerAtY(tower, tower.getY() + height));
     }
 
     /** The cell's horizontal centre at an exact height (26.3's {@code Vec3.atCenterOfWithY}, spelled out for 26.2). */

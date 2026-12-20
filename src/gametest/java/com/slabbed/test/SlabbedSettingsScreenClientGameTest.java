@@ -16,6 +16,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import com.slabbed.client.SlabbedSettingsScreen;
 import com.slabbed.config.SlabbedConfig;
+import com.slabbed.network.PersonalPlacementPayload;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
@@ -152,7 +153,7 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
             var eula = FabricLoader.getInstance().getGameDir().resolve("eula.txt");
             if (Files.isRegularFile(eula) && new net.minecraft.server.Eula(eula).hasAgreedToEULA()) {
                 verifyServers(ctx);
-                Slabbed.LOGGER.info("Placement rules verified across dedicated server joins");
+                Slabbed.LOGGER.info("Server rules and personal placement verified across dedicated server joins");
             } else {
                 Slabbed.LOGGER.warn("Dedicated server joins skipped because the test EULA is unaccepted");
             }
@@ -312,9 +313,12 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
         var local = SlabbedConfig.get();
         var properties = new java.util.Properties();
         properties.setProperty("server-ip", "127.0.0.1");
+        properties.setProperty("spawn-protection", "0");
+        var remoteOnlyBlock = net.minecraft.resources.Identifier.parse("missing:brick");
         try {
             for (var rules : java.util.List.of(local.withFullBlocks(false).withSelection(true,
-                    java.util.Set.of(net.minecraft.resources.Identifier.parse("missing:brick"))), local.withMixing(false))) {
+                    java.util.Set.of(remoteOnlyBlock)), local.withMixing(false))) {
+                boolean reconnect = !rules.selectedBlocks().contains(remoteOnlyBlock);
                 try (var server = ctx.worldBuilder().setUseConsistentSettings(true).createServer(properties)) {
                     server.runOnServer(instance -> SlabbedConfig.setActiveForTesting(rules));
                     try (var connection = server.connect()) {
@@ -330,8 +334,62 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                                 throw new AssertionError("Server rule is editable");
                             }
                         });
+                        ctx.waitFor(client -> find(requireScreen(client),
+                                Component.translatable("slabbed.settings.personal_placement").getString()) != null, 200);
+                        ctx.waitFor(client -> PersonalPlacementPayload.usesVanilla(client.player) == reconnect, 200);
+                        server.runOnServer(instance -> {
+                            var player = instance.getPlayerList().getPlayers().getFirst();
+                            if (PersonalPlacementPayload.usesVanilla(player) != reconnect) {
+                                throw new AssertionError("Joined server did not receive the saved personal mode");
+                            }
+                        });
+                        ctx.runOnClient(client -> {
+                            Button personal = button(client, "slabbed.settings.personal_placement");
+                            if (!personal.active) throw new AssertionError("Personal placement is disabled");
+                            press(personal);
+                            if (PersonalPlacementPayload.usesVanilla(client.player) != reconnect) {
+                                throw new AssertionError("Changing the draft applied the personal mode before Done");
+                            }
+                            press(button(client, "gui.done"));
+                        });
+                        ctx.waitFor(client -> PersonalPlacementPayload.usesVanilla(client.player) != reconnect, 200);
                         ctx.waitTicks(3);
-                        ctx.takeScreenshot(rules.onlySelected() ? "slabbed-locked" : "slabbed-locked-mixing");
+                        server.runOnServer(instance -> {
+                            var player = instance.getPlayerList().getPlayers().getFirst();
+                            if (PersonalPlacementPayload.usesVanilla(player) == reconnect) {
+                                throw new AssertionError("Done did not update the personal mode on the server");
+                            }
+                        });
+                        if (!reconnect) {
+                            BlockPos support = ctx.computeOnClient(client -> client.player.blockPosition().east(2));
+                            server.runOnServer(instance -> {
+                                var level = instance.overworld();
+                                level.setBlockAndUpdate(support.below(), Blocks.STONE.defaultBlockState());
+                                level.setBlockAndUpdate(support, Blocks.STONE_SLAB.defaultBlockState());
+                                level.removeBlock(support.above(), false);
+                                instance.getPlayerList().getPlayers().getFirst()
+                                        .setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE));
+                            });
+                            ctx.waitFor(client -> client.level.getBlockState(support).is(Blocks.STONE_SLAB)
+                                    && client.player.getMainHandItem().is(Items.STONE), 200);
+                            ctx.runOnClient(client -> {
+                                var hit = new BlockHitResult(Vec3.atCenterOf(support), Direction.UP, support, false);
+                                if (!client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND, hit).consumesAction()) {
+                                    throw new AssertionError("Personal placement was refused in a clear grid cell");
+                                }
+                            });
+                            ctx.waitTicks(5);
+                            server.runOnServer(instance -> {
+                                var level = instance.overworld();
+                                if (!level.getBlockState(support.above()).is(Blocks.STONE)
+                                        || SlabAnchorAttachment.storedPlacementDy(level, support.above()) != 0.0d) {
+                                    throw new AssertionError("The placement packet must author a grid-height block");
+                                }
+                            });
+                        }
+                        ctx.runOnClient(client -> client.setScreenAndShow(new SlabbedSettingsScreen()));
+                        ctx.waitTicks(3);
+                        ctx.takeScreenshot(reconnect ? "slabbed-locked-mixing" : "slabbed-personal-placement");
                         ctx.runOnClient(client -> {
                             press(button(client, "slabbed.settings.advanced"));
                             press(button(client, "slabbed.settings.exceptions"));
@@ -354,9 +412,26 @@ public final class SlabbedSettingsScreenClientGameTest implements FabricClientGa
                         throw new AssertionError("Disconnect leaked server settings");
                     }
                 }
+                if (!reconnect) verifySingleplayerDoesNotUsePersonalPlacement(ctx);
             }
         } finally {
             SlabbedConfig.setActiveForTesting(local);
+        }
+    }
+
+    private static void verifySingleplayerDoesNotUsePersonalPlacement(ClientGameTestContext ctx) {
+        try (var world = ctx.worldBuilder().setUseConsistentSettings(true).create()) {
+            TestConnections.waitForChunksDownload(world);
+            ctx.runOnClient(client -> {
+                if (PersonalPlacementPayload.usesVanilla(client.player)) {
+                    throw new AssertionError("A saved multiplayer preference applied in singleplayer");
+                }
+            });
+            world.getServer().runOnServer(server -> {
+                if (PersonalPlacementPayload.usesVanilla(server.getPlayerList().getPlayers().getFirst())) {
+                    throw new AssertionError("A saved multiplayer preference reached the integrated server");
+                }
+            });
         }
     }
 

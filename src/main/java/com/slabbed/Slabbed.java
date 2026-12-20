@@ -4,6 +4,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import com.slabbed.network.PersonalPlacementPayload;
 import com.slabbed.network.PlacementRulesPayload;
 import com.slabbed.network.SlabStackingSettingPayload;
 import org.slf4j.Logger;
@@ -22,6 +23,7 @@ public class Slabbed implements ModInitializer {
         // governs a placement mint that runs on the logical server, so it must be loaded in every
         // environment, not only a development one.
         com.slabbed.config.SlabbedConfig.init();
+        PersonalPlacementPayload.register();
         com.slabbed.mixed.MixedSlabs.register();
         com.slabbed.anchor.SlabAnchorAttachment.register();
         net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry.serverboundPlay().register(

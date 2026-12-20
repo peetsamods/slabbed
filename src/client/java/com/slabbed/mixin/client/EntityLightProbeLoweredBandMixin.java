@@ -1,12 +1,11 @@
 package com.slabbed.mixin.client;
 
-import com.slabbed.util.SlabSupport;
+import com.slabbed.client.ClientDy;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Position;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -25,9 +24,6 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 @Mixin(EntityRenderer.class)
 public abstract class EntityLightProbeLoweredBandMixin {
 
-    /** The deepest a placed block may sit below its cell (maintainer ruling, 2026-08-24), in cells. */
-    private static final int LOWERING_ENVELOPE_CELLS = 3;
-
     @Redirect(
             method = "getPackedLightCoords",
             at = @At(
@@ -41,17 +37,6 @@ public abstract class EntityLightProbeLoweredBandMixin {
         if (level == null) {
             return pos;
         }
-        for (int step = 0; step < LOWERING_ENVELOPE_CELLS; step++) {
-            BlockState state = level.getBlockState(pos);
-            if (state.isAir()) {
-                return pos;
-            }
-            double dy = SlabSupport.getYOffset(level, pos, state);
-            if (dy >= 0.0 || probe.y() < pos.getY() + 1.0 + dy) {
-                return pos;
-            }
-            pos = pos.above();
-        }
-        return pos;
+        return ClientDy.lightProbeAboveLoweredBlocks(level, pos, probe.y());
     }
 }

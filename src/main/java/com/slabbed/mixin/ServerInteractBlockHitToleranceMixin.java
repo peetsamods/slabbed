@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.slabbed.Slabbed;
 import com.slabbed.anchor.SlabAnchorAttachment;
+import com.slabbed.network.PersonalPlacementPayload;
 import com.slabbed.network.PlacementDyCorrectionServer;
 import com.slabbed.placement.LandingHitValidationPolicy;
 import com.slabbed.util.SlabbedDiagnosticsBridge;
@@ -31,6 +32,7 @@ import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -39,7 +41,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.LinkedHashMap;
 
 @Mixin(ServerGamePacketListenerImpl.class)
-public abstract class ServerInteractBlockHitToleranceMixin {
+public abstract class ServerInteractBlockHitToleranceMixin implements PersonalPlacementPayload.ConnectionState {
+    @Unique private boolean slabbed$personalVanillaPlacement;
+
+    @Override
+    public boolean slabbed$vanillaPlacement() {
+        return slabbed$personalVanillaPlacement;
+    }
+
+    @Override
+    public void slabbed$setVanillaPlacement(boolean vanilla) {
+        slabbed$personalVanillaPlacement = vanilla;
+    }
+
     private static final double EPSILON = 1.0e-6d;
     private static final String REPEAT_SEAM_TRACE_OPT_IN = "slabbed.beta4RepeatMergeTrace";
 

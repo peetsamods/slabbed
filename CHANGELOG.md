@@ -1,3 +1,14 @@
+## [0.9.0-alpha+26.2-26.3]
+
+See LAW.md.
+
+For Fabric on Minecraft 26.2 and 26.3. Requires Fabric API and Java 25.
+
+- Choose **Use vanilla placement** in Slabbed’s Building settings on a supported multiplayer server. It puts your new blocks on the normal grid while other players can keep the server’s Slabbed placement rules. Existing builds keep their positions. The server and client both need this version. [#173](https://github.com/peetsamods/slabbed/issues/173)
+- Cushions on lowered blocks keep their sides and lose the flickering underside with Backport 26.3 Update 1.0.9 on Fabric 26.2. [#181](https://github.com/peetsamods/slabbed/issues/181)
+- Minecarts tilt smoothly when they enter and leave slopes on lowered rails. [#166](https://github.com/peetsamods/slabbed/issues/166)
+- Held items stay lit above deep lowered stacks when the drawn surface is exposed to light. [#149](https://github.com/peetsamods/slabbed/issues/149)
+
 ## [0.8.0-alpha+26.2-26.3]
 
 See LAW.md.
