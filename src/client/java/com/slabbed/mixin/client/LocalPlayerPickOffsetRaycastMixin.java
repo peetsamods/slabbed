@@ -1,10 +1,12 @@
 package com.slabbed.mixin.client;
 
 import com.slabbed.Slabbed;
+import com.slabbed.client.runtime.ShoulderSurfingBlockPick;
 import com.slabbed.util.SlabbedOffsetRaycast;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -52,6 +54,10 @@ public abstract class LocalPlayerPickOffsetRaycastMixin {
                 || entity == null
                 || !(entity.level() instanceof ClientLevel level)) {
             return entity.pick(maxDistance, tickProgress, includeFluids);
+        }
+
+        if (entity instanceof Player && ShoulderSurfingBlockPick.isActive()) {
+            return ShoulderSurfingBlockPick.pick(entity, maxDistance, tickProgress);
         }
 
         Vec3 eye = entity.getEyePosition(tickProgress);

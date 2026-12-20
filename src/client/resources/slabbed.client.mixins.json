@@ -25,6 +25,7 @@
     "TerrainParticleLightProbeMixin",
     "LevelExtractorImportantDirtyAccessor",
     "LocalPlayerPickOffsetRaycastMixin",
+    "ShoulderSurfingBlockPickMixin",
     "MinecartRendererRailFrameMixin",
     "MultiPlayerGameModePredictionSequenceMixin",
     "BetterBlockEntitiesMeshOffsetMixin",

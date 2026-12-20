@@ -7,6 +7,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -79,6 +80,20 @@ public final class SlabbedOffsetRaycast {
      * {@code null}, matching {@code Entity.pick}.
      */
     public static BlockHitResult raycast(BlockGetter world, Vec3 start, Vec3 end, CollisionContext shapeContext) {
+        return raycast(world, start, end, (state, level, pos) -> state.getShape(level, pos, shapeContext));
+    }
+
+    /** Uses the supplied ray and block-shape policy without querying fluids. */
+    public static BlockHitResult raycastBlocks(BlockGetter world, ClipContext context) {
+        return raycast(world, context.getFrom(), context.getTo(), context::getBlockShape);
+    }
+
+    @FunctionalInterface
+    private interface BlockShape {
+        VoxelShape get(BlockState state, BlockGetter world, BlockPos pos);
+    }
+
+    private static BlockHitResult raycast(BlockGetter world, Vec3 start, Vec3 end, BlockShape blockShape) {
         if (world == null || start == null || end == null) {
             return missed(start, end);
         }
@@ -86,7 +101,7 @@ public final class SlabbedOffsetRaycast {
             return missed(start, end);
         }
 
-        final NearestCollector collector = new NearestCollector(world, start, end, shapeContext);
+        final NearestCollector collector = new NearestCollector(world, start, end, blockShape);
 
         BlockGetter.traverseBlocks(
                 start,
@@ -116,18 +131,18 @@ public final class SlabbedOffsetRaycast {
         private final BlockGetter world;
         private final Vec3 start;
         private final Vec3 end;
-        private final CollisionContext shapeContext;
+        private final BlockShape blockShape;
         private final LongOpenHashSet shapeTested = new LongOpenHashSet();
         private final Long2DoubleOpenHashMap dyMemo = new Long2DoubleOpenHashMap();
 
         private BlockHitResult best = null;
         private double bestDistSq = Double.POSITIVE_INFINITY;
 
-        NearestCollector(BlockGetter world, Vec3 start, Vec3 end, CollisionContext shapeContext) {
+        NearestCollector(BlockGetter world, Vec3 start, Vec3 end, BlockShape blockShape) {
             this.world = world;
             this.start = start;
             this.end = end;
-            this.shapeContext = shapeContext;
+            this.blockShape = blockShape;
             this.dyMemo.defaultReturnValue(Double.NaN);
         }
 
@@ -253,11 +268,11 @@ public final class SlabbedOffsetRaycast {
             if (state.isAir()) {
                 return;
             }
-            VoxelShape outline = state.getShape(world, pos, shapeContext);
-            if (outline.isEmpty()) {
+            VoxelShape shape = blockShape.get(state, world, pos);
+            if (shape.isEmpty()) {
                 return;
             }
-            BlockHitResult hit = world.clipWithInteractionOverride(start, end, pos, outline, state);
+            BlockHitResult hit = world.clipWithInteractionOverride(start, end, pos, shape, state);
             if (hit == null) {
                 return;
             }
