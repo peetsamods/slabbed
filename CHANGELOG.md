@@ -1,3 +1,11 @@
+## [0.8.2-alpha+1.21.1-fabric]
+
+See LAW.md.
+
+For Minecraft 1.21.1 on Fabric. Requires Java 21 and Fabric API for Minecraft 1.21.1.
+
+- Tridents stay visible in first person while charging a throw or Riptide. [#159](https://github.com/peetsamods/slabbed/issues/159)
+
 ## [0.8.1-alpha+1.21.1-fabric]
 
 See LAW.md.

@@ -10,6 +10,7 @@ import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
 import net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.render.model.BakedModel;
+import net.minecraft.client.render.model.BuiltinBakedModel;
 import net.minecraft.client.render.model.MultipartBakedModel;
 import net.minecraft.client.render.model.WeightedBakedModel;
 import net.minecraft.client.util.ModelIdentifier;
@@ -55,7 +56,9 @@ public final class SlabbedModelLoadingPlugin {
             return model;
         }
 
-        if (hasKnownOffsetOwner(model, emissiveType.get())) {
+        // Item overrides can be baked without an inventory ID. Built-in models still
+        // belong to their item renderer and cannot be replaced by a block quad wrapper.
+        if (model instanceof BuiltinBakedModel || hasKnownOffsetOwner(model, emissiveType.get())) {
             return model;
         }
         return new OffsetBlockStateModel(model);

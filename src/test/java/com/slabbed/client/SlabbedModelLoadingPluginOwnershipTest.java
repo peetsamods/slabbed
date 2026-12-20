@@ -4,8 +4,11 @@ import org.apache.commons.lang3.tuple.Pair;
 import com.slabbed.client.model.OffsetBlockStateModel;
 import net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel;
 import net.minecraft.client.render.model.BakedModel;
+import net.minecraft.client.render.model.BuiltinBakedModel;
 import net.minecraft.client.render.model.MultipartBakedModel;
 import net.minecraft.client.render.model.WeightedBakedModel;
+import net.minecraft.client.render.model.json.ModelOverrideList;
+import net.minecraft.client.render.model.json.ModelTransformation;
 import net.minecraft.client.util.ModelIdentifier;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.collection.Weighted;
@@ -97,6 +100,14 @@ class SlabbedModelLoadingPluginOwnershipTest {
         BakedModel model = basic();
         assertSame(model, SlabbedModelLoadingPlugin.wrapModel(
                 new ModelIdentifier(Identifier.of("test", "item"), ModelIdentifier.INVENTORY_VARIANT), model));
+    }
+
+    @Test
+    void builtInItemOverrideKeepsItsRendererWithoutATopLevelId() {
+        BakedModel model = new BuiltinBakedModel(ModelTransformation.NONE, ModelOverrideList.EMPTY, null, false);
+        assertSame(model, SlabbedModelLoadingPlugin.wrapModel(null, model,
+                () -> { throw new AssertionError("an item renderer should not require model compatibility"); }));
+        assertInstanceOf(OffsetBlockStateModel.class, SlabbedModelLoadingPlugin.wrapModel(null, basic()));
     }
 
     @Test
