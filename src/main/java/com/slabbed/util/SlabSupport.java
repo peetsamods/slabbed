@@ -5,6 +5,7 @@ import com.slabbed.anchor.ClientRenderDyPrediction;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.anchor.SlabPlacementHeightAttachment;
 import com.slabbed.compat.CompatHooks;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
@@ -1661,7 +1662,7 @@ public final class SlabSupport {
                 || depth > supportResolveDepthLimit()) {
             return context.answer(Double.NaN, SUPPORT_RESULT_UNKNOWN);
         }
-        if (!context.enter(supportPos)) {
+        if (!context.enter(world, supportPos)) {
             return context.answer(Double.NaN, SUPPORT_RESULT_UNKNOWN);
         }
         try {
@@ -2177,6 +2178,8 @@ public final class SlabSupport {
     private static final class SupportResolutionContext {
         private final long[] activePositions = new long[SUPPORT_RESOLVE_DEPTH_CEILING + 2];
         private final BlockPos.MutableBlockPos neighborProbe = new BlockPos.MutableBlockPos();
+        private final LongOpenHashSet ordinaryColumnCells = new LongOpenHashSet();
+        private ServerLevel columnWorld;
         private int size;
         private int lastResultKind = SUPPORT_RESULT_UNKNOWN;
 
@@ -2190,9 +2193,12 @@ public final class SlabSupport {
             return false;
         }
 
-        private boolean enter(BlockPos pos) {
+        private boolean enter(BlockGetter world, BlockPos pos) {
             if (size >= activePositions.length || contains(pos)) {
                 return false;
+            }
+            if (size == 0 && world instanceof ServerLevel level && level.getServer().isSameThread()) {
+                columnWorld = level;
             }
             activePositions[size++] = pos.asLong();
             return true;
@@ -2202,6 +2208,14 @@ public final class SlabSupport {
             if (size > 0) {
                 size--;
             }
+            if (size == 0 && columnWorld != null) {
+                ordinaryColumnCells.clear();
+                columnWorld = null;
+            }
+        }
+
+        private LongOpenHashSet ordinaryColumnCells(BlockGetter world) {
+            return world == columnWorld ? ordinaryColumnCells : null;
         }
 
         private double answer(double value, int resultKind) {
@@ -2455,7 +2469,13 @@ public final class SlabSupport {
         // Thin floor-owned layers remain live followers. Their unshifted geometry decides
         // the role, and the support's resolved top face decides the exact height.
         if (isSupportFollowingFloorLayer(world, pos, state)) {
-            double supportDy = getSupportFollowerYOffset(world, pos.below());
+            BlockPos supportPos = pos.below();
+            double supportDy = getSupportFollowerYOffset(world, supportPos);
+            if (!Double.isFinite(supportDy)) {
+                // Generated Terrain Slabs surfaces offer a direct seat to thin decorations
+                // without becoming generic structural supports.
+                supportDy = directCustomBottomSlabDy(world, supportPos);
+            }
             return Double.isFinite(supportDy) ? supportDy : 0.0d;
         }
 
@@ -4590,8 +4610,16 @@ public final class SlabSupport {
      * {@link #MAX_CHAIN_DEPTH}.
      */
     private static boolean hasSlabInColumn(BlockGetter world, BlockPos pos) {
+        // Nested support checks walk the same column. Reuse only cells that let the walk
+        // continue, and only until the outermost server-thread support check returns.
+        LongOpenHashSet ordinaryCells = SUPPORT_RESOLUTION_CONTEXT.get().ordinaryColumnCells(world);
         BlockPos cursor = pos.below();
         for (int i = 0; i < MAX_CHAIN_DEPTH; i++) {
+            long packed = ordinaryCells == null ? 0L : cursor.asLong();
+            if (ordinaryCells != null && ordinaryCells.contains(packed)) {
+                cursor = cursor.below();
+                continue;
+            }
             BlockState cur = world.getBlockState(cursor);
             if (isBottomSlab(cur)) {
                 return true;
@@ -4605,6 +4633,9 @@ public final class SlabSupport {
             }
             if (cur.isAir() || cur.getBlock() instanceof SlabBlock || isThinTopLayer(cur)) {
                 return false;
+            }
+            if (ordinaryCells != null) {
+                ordinaryCells.add(packed);
             }
             cursor = cursor.below();
         }
@@ -4691,14 +4722,19 @@ public final class SlabSupport {
                 && state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER
                 ? pos.below(2)
                 : pos.below();
+        double directDy = directCustomBottomSlabDy(world, surfacePos);
+        return Double.isFinite(directDy) ? directDy : -0.5d;
+    }
+
+    private static double directCustomBottomSlabDy(BlockGetter world, BlockPos surfacePos) {
         if (CompatHooks.customSlabSurfaceKind(world.getBlockState(surfacePos))
-                == CompatSlabSurfaceKind.BOTTOM_LIKE) {
-            double own = SlabPlacementHeightAttachment.storedOffset(world, surfacePos);
-            if (Double.isFinite(own) && own < -1.0e-6d) {
-                return Math.max(own - 0.5d, minResolvedDy());
-            }
+                != CompatSlabSurfaceKind.BOTTOM_LIKE) {
+            return Double.NaN;
         }
-        return -0.5d;
+        double own = SlabPlacementHeightAttachment.storedOffset(world, surfacePos);
+        return Double.isFinite(own) && own < -1.0e-6d
+                ? Math.max(own - 0.5d, minResolvedDy())
+                : -0.5d;
     }
 
     public static boolean isDirectCustomSlabSupportedObject(BlockGetter world, BlockPos pos, BlockState state) {

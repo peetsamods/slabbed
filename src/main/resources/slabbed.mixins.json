@@ -16,6 +16,7 @@
     "SnowLayerBlockMixin",
     "torch.TorchBlockMixin",
     "BlockCollisionsLoweredAboveMixin",
+    "LithiumBlockCollisionSweeperMixin",
     "SlabSupportBlockMixin",
     "SlabSupportStateMixin",
     "TorchParticleAccessor",

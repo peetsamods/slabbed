@@ -1,3 +1,13 @@
+## [0.8.3-alpha+1.21.1-neoforge]
+
+See LAW.md.
+
+For Minecraft 1.21.1 on NeoForge 21.1.233 or newer. Requires Java 21.
+
+- Fixed a walking hitch on slabs with lowered decorations when Lithium 0.15.4 is installed. [#178](https://github.com/peetsamods/slabbed/issues/178)
+- No Tree Punching Remastered rocks and thin decorations sit flush on supported Terrain Slabs surfaces. [#176](https://github.com/peetsamods/slabbed/issues/176)
+- Reduced repeated support lookups during entity movement. [#174](https://github.com/peetsamods/slabbed/issues/174)
+
 ## [0.8.0-alpha+1.21.1-neoforge]
 
 For Minecraft 1.21.1 on NeoForge 21.1.233 or newer. Requires Java 21.

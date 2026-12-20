@@ -462,6 +462,28 @@ public final class TerrainSlabsHeadlessClassifierTest {
         ctx.succeed();
     }
 
+    @GameTest(templateNamespace = "fabric-gametest-api-v1", template = TEMPLATE)
+    public void thinFloorLayerUsesTheNamedTerrainSlabSeat(GameTestHelper ctx) {
+        ServerLevel world = ctx.getLevel();
+        BlockPos bottom = ctx.absolutePos(new BlockPos(2, 2, 4));
+        BlockPos top = bottom.east(2);
+        BlockState terrainSlab = shimState(ctx, CANONICAL_NAMESPACE);
+        world.setBlockAndUpdate(bottom, terrainSlab.setValue(SlabBlock.TYPE, SlabType.BOTTOM));
+        world.setBlockAndUpdate(top, terrainSlab.setValue(SlabBlock.TYPE, SlabType.TOP));
+
+        BlockState layer = Blocks.MOSS_CARPET.defaultBlockState();
+        world.setBlockAndUpdate(bottom.above(), layer);
+        world.setBlockAndUpdate(top.above(), layer);
+        ctx.assertTrue(world.getBlockState(bottom.above()).is(Blocks.MOSS_CARPET)
+                        && SlabSupport.isSupportFollowingFloorLayer(world, bottom.above(), layer),
+                "the bottom-slab fixture must exercise the thin floor follower");
+        ctx.assertTrue(Math.abs(SlabSupport.getYOffset(world, bottom.above(), layer) + 0.5d) <= EPS,
+                "a thin floor follower must sit on the exposed top of a bottom Terrain Slabs slab");
+        ctx.assertTrue(Math.abs(SlabSupport.getYOffset(world, top.above(), layer)) <= EPS,
+                "a thin floor follower over a top slab must stay at full height");
+        ctx.succeed();
+    }
+
     /**
      * A compat slab placed on a FLUSH single slab seats half a block down, exactly as a vanilla
      * slab does. Found live: every earlier authored-seat row built its support LOWERED, so the
