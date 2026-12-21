@@ -1,3 +1,11 @@
+## [0.9.1-alpha+26.2-26.3]
+
+See LAW.md.
+
+For Fabric on Minecraft 26.2 and 26.3. Requires Fabric API and Java 25.
+
+- On Minecraft 26.3, the outline and block interactions follow the Shoulder Surfing Reloaded camera again, including when aiming at the lower part of a lowered block. First-person aim works as before. Verified with Shoulder Surfing Reloaded 5.4.0 and 5.4.1. [#183](https://github.com/peetsamods/slabbed/issues/183)
+
 ## [0.9.0-alpha+26.2-26.3]
 
 See LAW.md.
