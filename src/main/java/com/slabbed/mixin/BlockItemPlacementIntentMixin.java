@@ -106,6 +106,7 @@ public abstract class BlockItemPlacementIntentMixin {
 
     private static final ThreadLocal<Integer> C3_USE_ON_DEPTH = ThreadLocal.withInitial(() -> 0);
     private static final ThreadLocal<RootAim> C3_ROOT_AIM = new ThreadLocal<>();
+    private static final ThreadLocal<PlaceDispatch> C3_PLACE_DISPATCH = new ThreadLocal<>();
     private static final ThreadLocal<Deque<PlacementFrame>> C3_PLACE_FRAMES =
             ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<OccludedOccupancyFrame> OCCLUDED_OCCUPANCY_FRAME =
@@ -117,6 +118,9 @@ public abstract class BlockItemPlacementIntentMixin {
             net.minecraft.world.InteractionHand hand,
             String heldItemId
     ) {
+    }
+
+    private record PlaceDispatch(BlockItem item, Level level, BlockPos target) {
     }
 
     private record OccludedOccupancyFrame(VoxelShape translatedShape) {
@@ -252,6 +256,23 @@ public abstract class BlockItemPlacementIntentMixin {
         return support;
     }
 
+    @WrapOperation(method = "useOn", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/item/BlockItem;place(Lnet/minecraft/world/item/context/BlockPlaceContext;)Lnet/minecraft/world/InteractionResult;"))
+    private InteractionResult slabbed$c3ObservePlaceDispatch(BlockItem item, BlockPlaceContext context,
+                                                               Operation<InteractionResult> original) {
+        PlaceDispatch previous = C3_PLACE_DISPATCH.get();
+        C3_PLACE_DISPATCH.set(new PlaceDispatch(item, context.getLevel(), context.getClickedPos().immutable()));
+        try {
+            return original.call(item, context);
+        } finally {
+            if (previous == null) {
+                C3_PLACE_DISPATCH.remove();
+            } else {
+                C3_PLACE_DISPATCH.set(previous);
+            }
+        }
+    }
+
     @WrapMethod(method = "place")
     private InteractionResult slabbed$c3PlaceScope(
             BlockPlaceContext context,
@@ -259,6 +280,9 @@ public abstract class BlockItemPlacementIntentMixin {
     ) {
         PlacementFrame frame = new PlacementFrame(C3_ROOT_AIM.get(),
                 PersonalPlacementPayload.usesVanilla(context.getPlayer()));
+        PlaceDispatch dispatch = C3_PLACE_DISPATCH.get();
+        frame.itemRelocated = dispatch != null && dispatch.item() == (Object) this
+                && dispatch.level() == context.getLevel() && !dispatch.target().equals(context.getClickedPos());
         Deque<PlacementFrame> frames = C3_PLACE_FRAMES.get();
         frames.push(frame);
         try {
@@ -321,10 +345,9 @@ public abstract class BlockItemPlacementIntentMixin {
         if (frame != null && actual != null) {
             frame.actualContext = actual;
             frame.actualTargetSeen = true;
-            // The ONE place an item's own relocation is observable: what this method was handed
-            // versus what it returned. See slabbed$aimForResolve for why nothing downstream can
-            // re-derive this from geometry.
-            frame.itemRelocated = !actual.getClickedPos().equals(context.getClickedPos());
+            // A virtual place override can relocate before entering this method. Preserve that
+            // observation when updatePlacementContext returns the same target.
+            frame.itemRelocated |= !actual.getClickedPos().equals(context.getClickedPos());
             PlacementDyCorrectionServer.observe(actual.getClickedPos());
         }
         return actual;
@@ -504,8 +527,8 @@ public abstract class BlockItemPlacementIntentMixin {
 
     /**
      * THE AIM THAT DESCRIBES THE FILLED CELL. The root aim is evidence about the CLICKED cell. An
-     * item's own {@code updatePlacementContext} may RELOCATE the placement away from it — vanilla
-     * scaffolding walks its column and builds at the far end — and pairing the stale aim with the
+     * item's {@code place} override or {@code updatePlacementContext} may relocate the placement
+     * away from it — vanilla scaffolding walks its column and builds at the far end. Pairing the stale aim with the
      * far cell makes the resolver answer with the DISTANCE between two unrelated cells, which LAW 1
      * then freezes (measured on this line: a 3-cell walk minted {@code -3.0}, a sideways extension
      * {@code +1.0}, a lowered column {@code -3.5}).
@@ -516,12 +539,11 @@ public abstract class BlockItemPlacementIntentMixin {
      * with no item relocation at all, so the geometric form rewrites the aim of an ordinary deep
      * placement. Attempted 2026-08-22 and reverted the same day — it silenced the occupancy-theft
      * refusal ({@code LandingRuleLawTest} TEST 29 went red at exactly the fixture that gate exists
-     * for). Only the OBSERVED relocation is the discriminator, and only the wrap around
-     * {@code updatePlacementContext} can observe it.
+     * for). Compare the dispatched, entered, and updated contexts to detect an actual retarget.
      */
-    private static LandingResolver.PlacementAim slabbed$aimForResolve(PlacementFrame frame) {
-        LandingResolver.PlacementAim aim = frame.rootAim == null ? null : frame.rootAim.resolverAim();
-        return frame.itemRelocated && aim != null && frame.actualContext != null
+    private static LandingResolver.PlacementAim slabbed$aimForResolve(PlacementFrame frame,
+                                                                      LandingResolver.PlacementAim aim) {
+        return frame != null && frame.itemRelocated && aim != null && frame.actualContext != null
                 ? LandingResolver.captureRelocatedAim(frame.actualContext)
                 : aim;
     }
@@ -579,7 +601,8 @@ public abstract class BlockItemPlacementIntentMixin {
                     || family == LandingResolver.Family.UNSUPPORTED
                     ? null
                     : LandingResolver.resolve(
-                            world, slabbed$aimForResolve(frame), primary, finalState, family);
+                            world, slabbed$aimForResolve(frame, frame.rootAim.resolverAim()),
+                            primary, finalState, family);
             if (family == LandingResolver.Family.PAIRED_FLOOR_SEAT && resolution == null) {
                 frame.pending = new PendingCapture(Map.of());
                 return;
@@ -1810,10 +1833,7 @@ public abstract class BlockItemPlacementIntentMixin {
                 || (aim.replacementSameCell() && aim.ownerPos().equals(pos))) {
             return false;
         }
-        PlacementFrame frame = slabbed$c3Frame();
-        LandingResolver.PlacementAim resolveAim = frame != null && frame.itemRelocated
-                && frame.actualContext != null
-                ? LandingResolver.captureRelocatedAim(frame.actualContext) : aim;
+        LandingResolver.PlacementAim resolveAim = slabbed$aimForResolve(slabbed$c3Frame(), aim);
         LandingResolver.PlacementResolution resolution = LandingResolver.resolve(
                 world, resolveAim, pos, state, family);
         if (resolution == null || !resolution.targetCell().equals(pos)
@@ -1877,12 +1897,7 @@ public abstract class BlockItemPlacementIntentMixin {
         // Substitute ONLY on relocation: this method's aim comes from C3_ROOT_AIM, which the remap
         // and continuation lanes deliberately rebind after the frame was built, so it is not always
         // frame.rootAim and must not be replaced by it.
-        PlacementFrame relocationFrame = slabbed$c3Frame();
-        LandingResolver.PlacementAim resolveAim = relocationFrame != null
-                && relocationFrame.itemRelocated
-                && relocationFrame.actualContext != null
-                ? LandingResolver.captureRelocatedAim(relocationFrame.actualContext)
-                : aim;
+        LandingResolver.PlacementAim resolveAim = slabbed$aimForResolve(slabbed$c3Frame(), aim);
         LandingResolver.PlacementResolution resolution = LandingResolver.resolve(
                 context.getLevel(), resolveAim, context.getClickedPos(), state, family);
         if (resolution == null

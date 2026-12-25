@@ -91,6 +91,13 @@ public final class PlacementCaptureBoundaryGameTest {
                 }
             };
 
+    private static final BlockItemFixture PLACE_REDIRECT_FIXTURE = new BlockItemFixture() {
+        @Override
+        public BlockPlaceContext placeDispatch(BlockItem item, BlockPlaceContext context) {
+            return BlockPlaceContext.at(context, context.getClickedPos().above(), context.getClickedFace());
+        }
+    };
+
     public static final class TestContentEntrypoint implements ModInitializer {
         @Override
         public void onInitialize() {
@@ -119,6 +126,24 @@ public final class PlacementCaptureBoundaryGameTest {
         protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
             builder.add(BlockStateProperties.DOUBLE_BLOCK_HALF);
         }
+    }
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void placeOverrideRetargetUsesDestinationAim(GameTestHelper h) {
+        ServerLevel world = h.getLevel();
+        BlockPos owner = flatOwner(h);
+        BlockPos adjacent = owner.east();
+        BlockPos destination = adjacent.above();
+        InteractionResult[] result = new InteractionResult[1];
+        withBlockItemFixture(PLACE_REDIRECT_FIXTURE, () -> result[0] = useOn(h.makeMockPlayer(GameType.SURVIVAL),
+                new ItemStack(Items.COBBLESTONE), owner, Direction.EAST));
+        double dy = stored(world, destination);
+        if (!result[0].consumesAction() || !world.getBlockState(destination).is(Blocks.COBBLESTONE)
+                || dy != 0.0d || !Double.isNaN(stored(world, adjacent))) {
+            throw h.assertionException(destination, "override must author a flush seat at the redirected cell: "
+                    + "result=" + result[0] + " dy=" + dy + " unredirectedDy=" + stored(world, adjacent));
+        }
+        pass(h, "place_override_retarget");
     }
 
     @GameTest(structure = "fabric-gametest-api-v1:empty")
@@ -431,6 +456,11 @@ public final class PlacementCaptureBoundaryGameTest {
         }
     }
 
+    public static BlockPlaceContext fixturePlaceDispatch(BlockItem item, BlockPlaceContext context) {
+        BlockItemFixture fixture = BLOCK_ITEM_FIXTURE.get();
+        return fixture == null ? null : fixture.placeDispatch(item, context);
+    }
+
     public static BlockPlaceContext fixturePlacementContext(
             BlockItem item,
             BlockPlaceContext context) {
@@ -454,6 +484,10 @@ public final class PlacementCaptureBoundaryGameTest {
     }
 
     private interface BlockItemFixture {
+        default BlockPlaceContext placeDispatch(BlockItem item, BlockPlaceContext context) {
+            return null;
+        }
+
         default BlockPlaceContext updatePlacementContext(
                 BlockItem item,
                 BlockPlaceContext context) {
