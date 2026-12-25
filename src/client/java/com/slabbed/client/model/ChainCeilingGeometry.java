@@ -98,14 +98,30 @@ public final class ChainCeilingGeometry {
     public static boolean emitIfPresent(FabricBlockStateModel fallback, QuadEmitter emitter,
                                         BlockAndTintGetter world, BlockPos pos, BlockState state,
                                         double frozenDy, RandomSource random, Predicate<Direction> cullTest) {
-        if (!usesAlternateGeometry(world, pos, state, frozenDy)) {
+        boolean ceilingBridge = usesAlternateGeometry(world, pos, state, frozenDy);
+        boolean chainJoin = !ceilingBridge && SlabSupport.needsVerticalChainJoin(world, pos, state, frozenDy);
+        if (!ceilingBridge && !chainJoin) {
             return false;
         }
         BlockStateModel alternate = alternateModel(ChainBridgeTextureVariant.forBlock(state));
         if (!(alternate instanceof FabricBlockStateModel fabric)) {
             return false;
         }
-        fabric.emitQuads(emitter, world, pos, state, random, cullTest);
+        if (chainJoin) {
+            emitter.pushTransform(quad -> {
+                for (int vertex = 0; vertex < 4; vertex++) {
+                    quad.pos(vertex, quad.x(vertex), quad.y(vertex) + (float) frozenDy, quad.z(vertex));
+                }
+                return true;
+            });
+            try {
+                fabric.emitQuads(emitter, world, pos, state, random, cullTest);
+            } finally {
+                emitter.popTransform();
+            }
+        } else {
+            fabric.emitQuads(emitter, world, pos, state, random, cullTest);
+        }
         return true;
     }
 

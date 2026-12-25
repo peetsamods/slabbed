@@ -4033,4 +4033,75 @@ public final class LandingRuleLawTest {
         }
         h.succeed();
     }
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void chainEndpointsBetweenSlabs(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        withFrozen(() -> {
+            int lane = 1;
+            for (SlabType floorType : new SlabType[] {SlabType.BOTTOM, SlabType.TOP}) {
+                for (SlabType ceilingType : new SlabType[] {SlabType.BOTTOM, SlabType.TOP}) {
+                    BlockPos floor = helper.absolutePos(new BlockPos(lane++, 1, 2));
+                    BlockPos ceiling = floor.above(3);
+                    level.setBlock(floor, Blocks.STONE_SLAB.defaultBlockState()
+                            .setValue(SlabBlock.TYPE, floorType), 3);
+                    level.setBlock(ceiling, Blocks.STONE_SLAB.defaultBlockState()
+                            .setValue(SlabBlock.TYPE, ceilingType), 3);
+                    double floorTop = floorType == SlabType.BOTTOM ? 0.5 : 1.0;
+                    double ceilingBottom = ceilingType == SlabType.TOP ? 0.5 : 0.0;
+                    place(helper, Blocks.IRON_CHAIN.asItem(), floor, Direction.UP, floorTop - 1);
+                    place(helper, Blocks.IRON_CHAIN.asItem(), ceiling, Direction.DOWN, ceilingBottom);
+                    BlockPos lower = floor.above();
+                    BlockPos upper = ceiling.below();
+                    BlockState lowerState = level.getBlockState(lower);
+                    BlockState upperState = level.getBlockState(upper);
+                    if (!lowerState.is(Blocks.IRON_CHAIN) || !upperState.is(Blocks.IRON_CHAIN)
+                            || lowerState.getValue(BlockStateProperties.AXIS) != Direction.Axis.Y
+                            || upperState.getValue(BlockStateProperties.AXIS) != Direction.Axis.Y) {
+                        throw helper.assertionException(floor, "Expected both vertical chains to place");
+                    }
+                    var lowerOutline = lowerState.getShape(level, lower);
+                    var upperOutline = upperState.getShape(level, upper);
+                    if (lowerOutline.isEmpty() || upperOutline.isEmpty()) {
+                        throw helper.assertionException(floor, "Expected both chains to have outlines");
+                    }
+                    double lowerEnd = lower.getY() + lowerOutline.max(Direction.Axis.Y);
+                    double upperStart = upper.getY() + upperOutline.min(Direction.Axis.Y);
+                    double lowerGap = lower.getY() + lowerOutline.min(Direction.Axis.Y)
+                            - floor.getY() - floorTop;
+                    double upperGap = ceiling.getY() + ceilingBottom
+                            - upper.getY() - upperOutline.max(Direction.Axis.Y);
+                    double expectedLowerDy = floorTop - 1.0;
+                    if (Math.abs(lowerGap) > EPS || Math.abs(upperGap) > EPS
+                            || Math.abs(upperStart - lowerEnd) > EPS
+                            || storedDy(level, lower) != expectedLowerDy || storedDy(level, upper) != 0.0) {
+                        throw helper.assertionException(lower, "Vertical chains must join at their authored seats");
+                    }
+
+                    if (floorType == SlabType.BOTTOM) {
+                        assertLoweredChainTargetsThroughJoin(helper, level, lower, lowerState);
+                        level.setBlock(upper, upperState.setValue(BlockStateProperties.AXIS, Direction.Axis.X), 3);
+                        double endWithoutJoin = lowerState.getShape(level, lower).max(Direction.Axis.Y);
+                        if (Math.abs(endWithoutJoin - 0.5d) > EPS || storedDy(level, lower) != expectedLowerDy) {
+                            throw helper.assertionException(lower, "A horizontal neighbor must not extend the chain");
+                        }
+                    }
+                    Slabbed.LOGGER.info("CHAIN_JOIN_PROOF | floor={} ceiling={} | PASS", floorType, ceilingType);
+                }
+            }
+        });
+        helper.succeed();
+    }
+
+    private static void assertLoweredChainTargetsThroughJoin(
+            GameTestHelper helper, ServerLevel level, BlockPos lower, BlockState state
+    ) {
+        Vec3 center = Vec3.atCenterOf(lower).add(0.0d, 0.25d, 0.0d);
+        BlockHitResult hit = SlabbedOffsetRaycast.raycast(level, center.add(0.0d, 0.0d, -0.5d),
+                center.add(0.0d, 0.0d, 0.5d), CollisionContext.empty());
+        double collisionTop = state.getCollisionShape(level, lower).max(Direction.Axis.Y);
+        if (hit.getType() != HitResult.Type.BLOCK || !lower.equals(hit.getBlockPos())
+                || Math.abs(collisionTop - 1.0d) > EPS) {
+            throw helper.assertionException(lower, "The chain join must belong to the lower chain's targeting and collision");
+        }
+    }
 }

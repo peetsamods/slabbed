@@ -329,6 +329,29 @@ public final class SlabSupport {
         return usesCeilingBridgeGeometry(chainState, world.getBlockState(pos.above()), frozenDy);
     }
 
+    /**
+     * A half-step-lowered vertical chain can join a flush chain above it within its own grid cell.
+     * Both chains keep their authored heights.
+     */
+    public static boolean needsVerticalChainJoin(BlockGetter world, BlockPos pos, BlockState state, double dy) {
+        if (!SlabAnchorAttachment.FROZEN_DY_ENABLED || world == null || pos == null || dy != -0.5d
+                || !isBeta35VerticalChainVisibleOwnerObject(state)) {
+            return false;
+        }
+        BlockPos above = pos.above();
+        BlockState upperChain = world.getBlockState(above);
+        return isBeta35VerticalChainVisibleOwnerObject(upperChain) && getYOffset(world, above, upperChain) == 0.0d;
+    }
+
+    public static VoxelShape joinVerticalChainShape(
+            BlockGetter world, BlockPos pos, BlockState state, double dy, VoxelShape shiftedShape
+    ) {
+        if (shiftedShape == null || shiftedShape.isEmpty() || !needsVerticalChainJoin(world, pos, state, dy)) {
+            return shiftedShape;
+        }
+        return Shapes.or(shiftedShape, shiftedShape.move(0.0d, 0.5d, 0.0d));
+    }
+
     public static VoxelShape ceilingBridgedVerticalChainSelectionShape(
             BlockGetter world, BlockPos pos, BlockState state, double frozenDy, VoxelShape fallback
     ) {

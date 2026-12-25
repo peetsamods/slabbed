@@ -363,7 +363,7 @@ public abstract class SlabSupportStateMixin {
             if (SlabSupport.usesCeilingBridgeGeometry(world, pos, self, yOff)) {
                 shape = SlabSupport.ceilingBridgedVerticalChainSelectionShape(world, pos, self, yOff, shape);
             }
-            cir.setReturnValue(shape);
+            cir.setReturnValue(SlabSupport.joinVerticalChainShape(world, pos, self, yOff, shape));
             return;
         }
         if (SlabSupport.usesCeilingBridgeGeometry(world, pos, self, yOff)) {
@@ -442,7 +442,8 @@ public abstract class SlabSupportStateMixin {
         BlockState self = (BlockState) (Object) this;
         double yOff = SlabSupport.getYOffset(world, pos, self);
         if (yOff < -1.0e-6d) {
-            cir.setReturnValue(shape.move(0.0d, yOff, 0.0d));
+            VoxelShape shifted = shape.move(0.0d, yOff, 0.0d);
+            cir.setReturnValue(SlabSupport.joinVerticalChainShape(world, pos, self, yOff, shifted));
         }
     }
 
@@ -489,6 +490,12 @@ public abstract class SlabSupportStateMixin {
 
         if (SlabSupport.usesCeilingBridgeGeometry(world, pos, self, yOff)) {
             shape = SlabSupport.ceilingBridgedVerticalChainSelectionShape(world, pos, self, yOff, shape);
+            changed = true;
+        }
+
+        VoxelShape joined = SlabSupport.joinVerticalChainShape(world, pos, self, yOff, shape);
+        if (joined != shape) {
+            shape = joined;
             changed = true;
         }
 
