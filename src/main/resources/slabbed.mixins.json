@@ -17,6 +17,7 @@
     "torch.TorchBlockMixin",
     "BlockCollisionsLoweredAboveMixin",
     "LithiumBlockCollisionSweeperMixin",
+    "TerrainSlabsWaterSurfaceMixin",
     "SlabSupportBlockMixin",
     "SlabSupportStateMixin",
     "TorchParticleAccessor",

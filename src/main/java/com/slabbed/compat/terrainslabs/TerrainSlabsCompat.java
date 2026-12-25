@@ -9,6 +9,7 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.BushBlock;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.WaterlilyBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.SlabType;
@@ -96,7 +97,7 @@ public final class TerrainSlabsCompat {
      * deferral has no permanence to undo either way.
      */
     public static boolean handlesObjectOffset(BlockGetter world, BlockPos pos, BlockState state) {
-        if (!isLoaded() || world == null || pos == null || state == null) {
+        if (!isLoaded() || world == null || pos == null || state == null || usesWaterSurface(state)) {
             return false;
         }
         // Defer only to a Terrain Slabs whose on-top DATA is actually loaded. The mod id alone is
@@ -117,6 +118,11 @@ public final class TerrainSlabsCompat {
         return support.is(BlockTags.SLABS)
                 && support.hasProperty(SlabBlock.TYPE)
                 && support.getValue(SlabBlock.TYPE) == SlabType.BOTTOM;
+    }
+
+    /** Lily pads and equivalent plants take their seat from water. */
+    public static boolean usesWaterSurface(BlockState state) {
+        return state.getBlock() instanceof WaterlilyBlock;
     }
 
     /**
