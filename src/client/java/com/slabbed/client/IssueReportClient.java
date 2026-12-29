@@ -100,7 +100,7 @@ public final class IssueReportClient {
 
         void update() {
             if (!optionsMenu && !IssueReportPreferences.showPauseButton()) {
-                button.visible = false;
+                button.setVisible(false);
                 previous = java.util.List.of();
                 return;
             }
@@ -110,7 +110,7 @@ public final class IssueReportClient {
                     optionsMenu ? 8 : 32, 200, 20));
             int preferredY = optionsMenu ? screen.height - 24 : screen.height / 4 + 132;
             for (var child : screen.children()) {
-                if (child != button && child instanceof AbstractWidget widget && widget.visible) {
+                if (child != button && child instanceof AbstractWidget widget && widget.isVisible()) {
                     geometry.add(new IssueReportPlacement.Box(widget.getX(), widget.getY(),
                             widget.getWidth(), widget.getHeight()));
                     if (!optionsMenu && (widget.getMessage().equals(CommonComponents.disconnectButtonLabel(true))
@@ -129,7 +129,7 @@ public final class IssueReportClient {
                 place = IssueReportPlacement.findNear(screen.width, screen.height, 100, preferredY, occupied);
                 button.setMessage(Component.translatable(optionsMenu ? "mod.slabbed.name" : "slabbed.report.compact_entry"));
             }
-            button.visible = place.isPresent();
+            button.setVisible(place.isPresent());
             place.ifPresent(box -> {
                 button.setX(box.x());
                 button.setY(box.y());

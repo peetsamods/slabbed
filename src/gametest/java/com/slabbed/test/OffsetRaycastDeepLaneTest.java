@@ -212,6 +212,8 @@ public final class OffsetRaycastDeepLaneTest {
 
     private static void place(GameTestHelper helper, ItemStack stack, BlockPos clicked, Direction face) {
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        // The footprint controls cast along X and require the gate to face south.
+        player.setYRot(0.0f);
         player.setItemInHand(InteractionHand.MAIN_HAND, stack);
         stack.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND,
                 new BlockHitResult(Vec3.atCenterOf(clicked).add(0, 0.5, 0), face, clicked, false)));
@@ -293,6 +295,9 @@ public final class OffsetRaycastDeepLaneTest {
     public void deepBandRayPastTheFootprintStillMisses(GameTestHelper helper) {
         ServerLevel w = helper.getLevel();
         BlockPos gate = buildDeepSubject(helper, w, new ItemStack(Items.OAK_FENCE_GATE));
+        helper.assertTrue(w.getBlockState(gate).getValue(net.minecraft.world.level.block.FenceGateBlock.FACING)
+                        .getAxis() == Direction.Axis.Z,
+                "The miss control needs a gate whose bar runs along X");
         BlockHitResult hit = clipAlongX(w, gate, gate.getY() - 1.25, gate.getZ() + 0.85);
         if (hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(gate)) {
             throw helper.assertionException(

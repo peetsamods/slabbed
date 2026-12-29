@@ -4,7 +4,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
 import com.mojang.brigadier.context.CommandContext;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.util.BuildStamp;
@@ -13,6 +13,7 @@ import com.slabbed.util.SlabSupport;
 import com.slabbed.util.SlabTestKit;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -393,7 +394,7 @@ public final class SlabRigCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(
                 Commands.literal("slabrig")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                         .executes(SlabRigCommand::usage)
                         .then(Commands.literal("tower")
                                 .executes(ctx -> tower(ctx, false))
@@ -401,64 +402,64 @@ public final class SlabRigCommand {
                                         .executes(ctx -> tower(ctx, true)))
                                 // /slabrig tower <n> [height] [force] — the alternating deep-stack rig
                                 // (distinct from the bare/force compound-tower preset above).
-                                .then(Commands.argument("n", IntegerArgumentType.integer(1, MAX_TOWER_COUNT))
-                                        .executes(ctx -> towerRig(ctx, IntegerArgumentType.getInteger(ctx, "n"),
+                                .then(Commands.argument("n", IntegerArgument.integer(1, MAX_TOWER_COUNT))
+                                        .executes(ctx -> towerRig(ctx, IntegerArgument.getInteger(ctx, "n"),
                                                 DEFAULT_TOWER_HEIGHT, false))
                                         .then(Commands.literal("force")
-                                                .executes(ctx -> towerRig(ctx, IntegerArgumentType.getInteger(ctx, "n"),
+                                                .executes(ctx -> towerRig(ctx, IntegerArgument.getInteger(ctx, "n"),
                                                         DEFAULT_TOWER_HEIGHT, true)))
-                                        .then(Commands.argument("height", IntegerArgumentType.integer(1, MAX_TOWER_HEIGHT))
-                                                .executes(ctx -> towerRig(ctx, IntegerArgumentType.getInteger(ctx, "n"),
-                                                        IntegerArgumentType.getInteger(ctx, "height"), false))
+                                        .then(Commands.argument("height", IntegerArgument.integer(1, MAX_TOWER_HEIGHT))
+                                                .executes(ctx -> towerRig(ctx, IntegerArgument.getInteger(ctx, "n"),
+                                                        IntegerArgument.getInteger(ctx, "height"), false))
                                                 .then(Commands.literal("force")
-                                                        .executes(ctx -> towerRig(ctx, IntegerArgumentType.getInteger(ctx, "n"),
-                                                                IntegerArgumentType.getInteger(ctx, "height"), true))))))
+                                                        .executes(ctx -> towerRig(ctx, IntegerArgument.getInteger(ctx, "n"),
+                                                                IntegerArgument.getInteger(ctx, "height"), true))))))
                         .then(Commands.literal("rows")
                                 .executes(ctx -> rows(ctx, DEFAULT_ROWS, false))
                                 .then(Commands.literal("force")
                                         .executes(ctx -> rows(ctx, DEFAULT_ROWS, true)))
-                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 64))
-                                        .executes(ctx -> rows(ctx, IntegerArgumentType.getInteger(ctx, "count"), false))
+                                .then(Commands.argument("count", IntegerArgument.integer(1, 64))
+                                        .executes(ctx -> rows(ctx, IntegerArgument.getInteger(ctx, "count"), false))
                                         .then(Commands.literal("force")
                                                 .executes(ctx -> rows(ctx,
-                                                        IntegerArgumentType.getInteger(ctx, "count"), true)))))
+                                                        IntegerArgument.getInteger(ctx, "count"), true)))))
                         .then(Commands.literal("mega")
                                 .executes(ctx -> mega(ctx, DEFAULT_MEGA_COLUMNS, false))
                                 .then(Commands.literal("force")
                                         .executes(ctx -> mega(ctx, DEFAULT_MEGA_COLUMNS, true)))
-                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 64))
-                                        .executes(ctx -> mega(ctx, IntegerArgumentType.getInteger(ctx, "count"), false))
+                                .then(Commands.argument("count", IntegerArgument.integer(1, 64))
+                                        .executes(ctx -> mega(ctx, IntegerArgument.getInteger(ctx, "count"), false))
                                         .then(Commands.literal("force")
                                                 .executes(ctx -> mega(ctx,
-                                                        IntegerArgumentType.getInteger(ctx, "count"), true)))))
+                                                        IntegerArgument.getInteger(ctx, "count"), true)))))
                         .then(Commands.literal("platform")
                                 .executes(ctx -> platform(ctx, null, false))
                                 .then(Commands.literal("force")
                                         .executes(ctx -> platform(ctx, null, true)))
-                                .then(Commands.argument("y", IntegerArgumentType.integer(MIN_PLATFORM_Y, MAX_PLATFORM_Y))
-                                        .executes(ctx -> platform(ctx, IntegerArgumentType.getInteger(ctx, "y"), false))
+                                .then(Commands.argument("y", IntegerArgument.integer(MIN_PLATFORM_Y, MAX_PLATFORM_Y))
+                                        .executes(ctx -> platform(ctx, IntegerArgument.getInteger(ctx, "y"), false))
                                         .then(Commands.literal("force")
                                                 .executes(ctx -> platform(ctx,
-                                                        IntegerArgumentType.getInteger(ctx, "y"), true)))))
+                                                        IntegerArgument.getInteger(ctx, "y"), true)))))
                         .then(Commands.literal("stacks")
                                 .executes(ctx -> stacks(ctx, DEFAULT_STACK_LENGTH, 1, false))
                                 .then(Commands.literal("force")
                                         .executes(ctx -> stacks(ctx, DEFAULT_STACK_LENGTH, 1, true)))
                                 .then(Commands.argument("max_length",
-                                                IntegerArgumentType.integer(1, MAX_STACK_LENGTH))
+                                                IntegerArgument.integer(1, MAX_STACK_LENGTH))
                                         .executes(ctx -> stacks(ctx,
-                                                IntegerArgumentType.getInteger(ctx, "max_length"), 1, false))
+                                                IntegerArgument.getInteger(ctx, "max_length"), 1, false))
                                         .then(Commands.literal("force")
                                                 .executes(ctx -> stacks(ctx,
-                                                        IntegerArgumentType.getInteger(ctx, "max_length"), 1, true)))
-                                        .then(Commands.argument("page", IntegerArgumentType.integer(1))
+                                                        IntegerArgument.getInteger(ctx, "max_length"), 1, true)))
+                                        .then(Commands.argument("page", IntegerArgument.integer(1))
                                                 .executes(ctx -> stacks(ctx,
-                                                        IntegerArgumentType.getInteger(ctx, "max_length"),
-                                                        IntegerArgumentType.getInteger(ctx, "page"), false))
+                                                        IntegerArgument.getInteger(ctx, "max_length"),
+                                                        IntegerArgument.getInteger(ctx, "page"), false))
                                                 .then(Commands.literal("force")
                                                         .executes(ctx -> stacks(ctx,
-                                                                IntegerArgumentType.getInteger(ctx, "max_length"),
-                                                                IntegerArgumentType.getInteger(ctx, "page"), true))))))
+                                                                IntegerArgument.getInteger(ctx, "max_length"),
+                                                                IntegerArgument.getInteger(ctx, "page"), true))))))
                         .then(Commands.literal("catalog")
                                 .executes(SlabRigCommand::catalog))
                         .then(Commands.literal("hangs")
@@ -472,20 +473,21 @@ public final class SlabRigCommand {
                                         .then(Commands.literal("clear")
                                                 .executes(SlabRigHangingDirectExecutor::clear))
                                         .then(Commands.argument("route_index",
-                                                        IntegerArgumentType.integer(6573, 6573))
+                                                        IntegerArgument.integer(SlabRigHangingDirectState.ROUTE_INDEX,
+                                                                SlabRigHangingDirectState.ROUTE_INDEX))
                                                 .then(Commands.literal("topology")
                                                         .then(Commands.argument("topology_index",
-                                                                        IntegerArgumentType.integer(42, 42))
+                                                                        IntegerArgument.integer(42, 42))
                                                                 .then(Commands.literal("paintings")
                                                                         .then(Commands.argument("selector_page",
-                                                                                        IntegerArgumentType.integer(1, 4))
+                                                                                        IntegerArgument.integer(1, 4))
                                                                                 .executes(ctx ->
                                                                                         SlabRigHangingDirectExecutor.start(ctx,
-                                                                                                IntegerArgumentType.getInteger(ctx, "selector_page"), false))
+                                                                                                IntegerArgument.getInteger(ctx, "selector_page"), false))
                                                                                 .then(Commands.literal("force")
                                                                                         .executes(ctx ->
                                                                                                 SlabRigHangingDirectExecutor.start(ctx,
-                                                                                                        IntegerArgumentType.getInteger(ctx, "selector_page"), true))))))))))
+                                                                                                        IntegerArgument.getInteger(ctx, "selector_page"), true))))))))))
                         .then(Commands.literal("cases")
                                 .executes(ctx -> cases(ctx, 1, false))
                                 .then(Commands.literal("force")
@@ -494,12 +496,12 @@ public final class SlabRigCommand {
                                         .executes(ctx -> resumeCases(ctx, false))
                                         .then(Commands.literal("force")
                                                 .executes(ctx -> resumeCases(ctx, true))))
-                                .then(Commands.argument("page", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("page", IntegerArgument.integer(1))
                                         .executes(ctx -> cases(ctx,
-                                                IntegerArgumentType.getInteger(ctx, "page"), false))
+                                                IntegerArgument.getInteger(ctx, "page"), false))
                                         .then(Commands.literal("force")
                                                 .executes(ctx -> cases(ctx,
-                                                        IntegerArgumentType.getInteger(ctx, "page"), true)))))
+                                                        IntegerArgument.getInteger(ctx, "page"), true)))))
                         .then(Commands.literal("status")
                                 .executes(SlabRigCommand::status))
                         .then(Commands.literal("clear")
@@ -611,7 +613,7 @@ public final class SlabRigCommand {
         source.sendSuccess(() -> Component.literal(
                 "[slabrig] usage: /slabrig <tower [force]|tower <n> [height] [force]|rows [n] [force]"
                         + "|mega [n] [force]|platform [y] [force]|stacks [max_length] [page] [force]"
-                        + "|catalog|hangs catalog|hangs direct <6573 topology 42 paintings <1..4> [force]"
+                        + "|catalog|hangs catalog|hangs direct <6579 topology 42 paintings <1..4> [force]"
                         + "|status|resume|clear>|cases [page|resume] [force]|status|clear>\n"
                         + "  tower [force]           — compound-visible -1.0 marked tower\n"
                         + "  tower <n> [h] [force]   — n alternating deep-stack towers (default n="
@@ -624,7 +626,7 @@ public final class SlabRigCommand {
                         + "  stacks [m] [p] [force]  — exact 4x4 page of all S/B words through length m (default 5)\n"
                         + "  catalog                 — write the exact runtime item/category/topology catalog\n"
                         + "  hangs catalog           — world-free exact hanging catalog + live painting registry export\n"
-                        + "  hangs direct 6573 topology 42 paintings <1..4> [force]\n"
+                        + "  hangs direct 6579 topology 42 paintings <1..4> [force]\n"
                         + "                          — durable TEST 19 SBSBS/painting pages; exact lifecycle evidence\n"
                         + "  hangs direct <status|resume|clear> — inspect, continue, or exact-clear that page\n"
                         + "  cases [p|resume] [force]— 4 items x 4 topologies from the exhaustive BlockItem case space\n"

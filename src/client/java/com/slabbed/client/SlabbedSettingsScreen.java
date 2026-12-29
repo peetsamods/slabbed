@@ -238,7 +238,7 @@ public final class SlabbedSettingsScreen extends Screen {
                 label("about.thanks").copy().withColor(GOLD), font).setMaxWidth(bodyWidth - 92));
         line.addChild(new net.minecraft.client.gui.components.AbstractWidget(0, 0, 80, 42, Component.empty()) {
             @Override
-            protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
+            protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
                 int x = getX() + 40, y = getY() + 23;
                 preview.draw(g, Blocks.OAK_SLAB.defaultBlockState(), x, y, 18);
                 preview.draw(g, Blocks.LANTERN.defaultBlockState(), x, y - 8, 22);
@@ -293,9 +293,9 @@ public final class SlabbedSettingsScreen extends Screen {
         var texture = Identifier.withDefaultNamespace("textures/item/" + icon + ".png");
         var row = rows.addChild(new Button(0, 0, bodyWidth, 28, label(key), press, Supplier::get) {
             @Override
-            protected void extractContents(GuiGraphicsExtractor g, int mx, int my, float delta) {
+            protected void extractContents(GuiGraphicsExtractor g) {
                 int x = getX(), y = getY(), w = getWidth();
-                boolean hot = isHoveredOrFocused();
+                boolean hot = isHighlighted();
                 g.fillGradient(x, y, x + w, y + 28, hot ? 0xff355e7d : 0xff263d54, 0xff1b3046);
                 g.outline(x, y, w, 28, hot ? SKY : 0xff405a73);
                 g.blit(texture, x + 7, y + 6, x + 23, y + 22, 0, 1, 0, 1);
@@ -310,7 +310,7 @@ public final class SlabbedSettingsScreen extends Screen {
         var group = LinearLayout.horizontal().spacing(7);
         group.addChild(new net.minecraft.client.gui.components.AbstractWidget(0, 0, 36, 40, label(title)) {
             @Override
-            protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
+            protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
                 illustrate(g, illustration, getX() + 18, getY() + 20, true);
             }
 
@@ -406,8 +406,8 @@ public final class SlabbedSettingsScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float delta) {
-        if (minecraft.level == null) extractPanorama(g, delta);
+    public void extractBackground(GuiGraphicsExtractor g) {
+        if (minecraft.level == null) extractPanorama(g);
         extractBlurredBackground(g);
         g.fill(0, 0, width, height, 0x6506111e);
         g.fill(left + 3, top + 4, right + 3, bottom + 4, 0x60000000);
@@ -570,10 +570,10 @@ public final class SlabbedSettingsScreen extends Screen {
         }
 
         @Override
-        protected void extractContents(GuiGraphicsExtractor g, int mx, int my, float delta) {
+        protected void extractContents(GuiGraphicsExtractor g) {
             int x = getX(), y = getY(), w = getWidth();
             g.fill(x, y, x + w, y + 25, selected ? 0xff294f69 : 0xff22394e);
-            g.outline(x, y, w, 25, isHoveredOrFocused() ? INK : selected ? SKY : 0xff405a73);
+            g.outline(x, y, w, 25, isHighlighted() ? INK : selected ? SKY : 0xff405a73);
             if (icon != null) g.item(icon, x + 5, y + 4);
             else if (entry.block != null) preview.draw(g, entry.block.defaultBlockState(), x + 13, y + 18, 12);
             else g.text(font, "?", x + 10, y + 8, GOLD);
@@ -596,9 +596,9 @@ public final class SlabbedSettingsScreen extends Screen {
         }
 
         @Override
-        protected void extractContents(GuiGraphicsExtractor g, int mx, int my, float delta) {
+        protected void extractContents(GuiGraphicsExtractor g) {
             int x = getX(), y = getY(), w = getWidth();
-            boolean hot = isHoveredOrFocused();
+            boolean hot = isHighlighted();
             int fill = style == Style.PRIMARY ? 0xff25668d : selected ? 0xff2c516e : 0xff23394e;
             if (style != Style.QUIET && style != Style.TAB || selected || hot) {
                 g.fill(x, y, x + w, y + 21, hot ? 0xff355e7d : fill);
@@ -649,9 +649,9 @@ public final class SlabbedSettingsScreen extends Screen {
         }
 
         @Override
-        protected void extractContents(GuiGraphicsExtractor g, int mx, int my, float delta) {
+        protected void extractContents(GuiGraphicsExtractor g) {
             int x = getX(), y = getY(), w = getWidth(), h = getHeight();
-            boolean hot = isHoveredOrFocused();
+            boolean hot = isHighlighted();
             g.fillGradient(x, y, x + w, y + h, hot ? 0xff304e69 : 0xff263d54, 0xff1b3046);
             g.outline(x, y, w, h, hot ? SKY : 0xff3b5570);
             g.fill(x + 5, y + 4, x + 41, y + h - 4, 0xff14273a);

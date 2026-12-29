@@ -3,12 +3,13 @@ package com.slabbed.command;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
 import com.mojang.brigadier.context.CommandContext;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.util.SlabSupport;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -70,10 +71,10 @@ public final class SlabCheckCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(
                 Commands.literal("slabcheck")
-                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                         .executes(ctx -> check(ctx, DEFAULT_RADIUS))
-                        .then(Commands.argument("radius", IntegerArgumentType.integer(1, MAX_RADIUS))
-                                .executes(ctx -> check(ctx, IntegerArgumentType.getInteger(ctx, "radius")))));
+                        .then(Commands.argument("radius", IntegerArgument.integer(1, MAX_RADIUS))
+                                .executes(ctx -> check(ctx, IntegerArgument.getInteger(ctx, "radius")))));
     }
 
     private static int check(CommandContext<CommandSourceStack> ctx, int radius) {

@@ -1,10 +1,16 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
-    id 'net.neoforged.moddev' version '2.0.148'
+    id 'net.neoforged.moddev' version '2.0.151'
 }
 
-version = project.mod_version
+// Each build binds one exact game and loader pair, including the test and diagnostics mods.
+def targetMc = project.minecraft_version
+def targetNeo = project.findProperty("neo_version_${targetMc}")
+if (!(targetMc in ['26.4', '26.4.1']) || !targetNeo) {
+    throw new GradleException("Unsupported Minecraft target: ${targetMc}")
+}
+version = "${project.mod_version}+${targetMc}-neoforge".toString()
 group = project.mod_group_id
 
 base {
@@ -259,7 +265,7 @@ def slabbedForwardedRunPropertyArgs = { ->
 }
 
 neoForge {
-    version = project.neo_version
+    version = targetNeo
     addModdingDependenciesTo sourceSets.gametest
     addModdingDependenciesTo sourceSets.diagnostics
 
@@ -308,13 +314,13 @@ neoForge {
 tasks.withType(ProcessResources).configureEach {
     def replaceProperties = [
             minecraft_version      : project.minecraft_version,
-            minecraft_version_range: project.minecraft_version_range,
-            neo_version            : project.neo_version,
+            minecraft_version_range: "[${targetMc}]",
+            neo_version            : targetNeo,
             loader_version_range   : project.loader_version_range,
             mod_id                 : project.mod_id,
             mod_name               : project.mod_name,
             mod_license            : project.mod_license,
-            mod_version            : project.mod_version
+            mod_version            : project.version
     ]
     inputs.properties replaceProperties
     filesMatching("META-INF/neoforge.mods.toml") {

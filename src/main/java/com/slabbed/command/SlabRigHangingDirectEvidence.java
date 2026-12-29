@@ -312,7 +312,7 @@ public final class SlabRigHangingDirectEvidence {
         // DISCARDED. The drop hook runs after Painting.discard(), so use the public field serializer
         // and add the registry id explicitly; otherwise the exact causal source cannot be evidenced.
         entity.saveWithoutId(output);
-        if (!problems.isEmpty()) {
+        if (problems.hasAnyProblems()) {
             throw new IllegalStateException("entity NBT save failed: " + problems.getTreeReport());
         }
         CompoundTag result = output.buildResult();

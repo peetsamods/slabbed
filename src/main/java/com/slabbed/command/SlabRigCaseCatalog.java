@@ -14,7 +14,7 @@ import net.minecraft.world.item.HangingEntityItem;
 import net.minecraft.world.item.HangingSignItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.MinecartItem;
-import net.minecraft.world.item.PlaceOnWaterBlockItem;
+import net.minecraft.world.item.PlaceOnFluidBlockItem;
 import net.minecraft.world.item.PlayerHeadItem;
 import net.minecraft.world.item.ScaffoldingBlockItem;
 import net.minecraft.world.item.SolidBucketItem;
@@ -380,7 +380,7 @@ public final class SlabRigCaseCatalog {
         if (item instanceof SolidBucketItem) {
             return "solid_bucket_block_item";
         }
-        if (item instanceof PlaceOnWaterBlockItem) {
+        if (item instanceof PlaceOnFluidBlockItem) {
             return "place_on_water_block_item";
         }
         if (item instanceof GameMasterBlockItem) {
@@ -399,7 +399,7 @@ public final class SlabRigCaseCatalog {
         if (!id.startsWith("minecraft:")) {
             return EffectPolicy.DEFERRED_UNKNOWN_EFFECT;
         }
-        if (item instanceof PlaceOnWaterBlockItem) {
+        if (item instanceof PlaceOnFluidBlockItem) {
             return EffectPolicy.DEFERRED_WATER_SURFACE;
         }
         if (item instanceof ScaffoldingBlockItem) {
@@ -410,14 +410,13 @@ public final class SlabRigCaseCatalog {
                 : EffectPolicy.DEFERRED_UNKNOWN_EFFECT;
     }
 
-    /**
-     * The class whose placement effects an item has. NeoForge registers the multi-block vanilla items
-     * (cauldron) through an anonymous {@code BlockItem} subclass declared inside {@code Items} that
-     * only widens block registration; its effects are the superclass's, so that is the class judged.
-     * Only the game's own anonymous subclasses unwrap: a named mod subclass stays unknown.
-     */
+    /** Registration-only wrappers retain the placement effects of the base item. */
     private static Class<?> effectClass(Item item) {
         Class<?> type = item.getClass();
+        // NeoForge uses this final wrapper to map alternative blocks back to one item.
+        if (type == net.neoforged.neoforge.internal.BlockItemWithAlternatives.class) {
+            return BlockItem.class;
+        }
         if (type.isAnonymousClass() && type.getEnclosingClass() == net.minecraft.world.item.Items.class) {
             return type.getSuperclass();
         }

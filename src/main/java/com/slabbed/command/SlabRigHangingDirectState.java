@@ -53,13 +53,10 @@ public final class SlabRigHangingDirectState {
             "AUTO_ITEM_USEON_EXPLICIT_STACK_NULL_PLAYER_PROXY";
     public static final String PLAYER_PROOF = "ABSENT";
     public static final String CLIENT_PROOF = "ABSENT";
-    public static final int ROUTE_INDEX = 6573;
-    /**
-     * The same painting route (west face, full wall) at its Minecraft 26.2 catalog position. Route
-     * indices are positional over the runtime item registry; 26.3 registered new items ahead of
-     * paintings, so the reviewed route moved from 6143 to 6573. The hash-pinned legacy v1/v2 stores
-     * were written on 26.2 and legitimately carry 6143, so the strict identity check accepts both.
-     */
+    // The west/full-wall painting keeps its semantic ID as the sorted route list grows.
+    public static final int ROUTE_INDEX = 6579;
+    // Older stored runs retain their original address. New executions require the current route.
+    public static final int LEGACY_ROUTE_INDEX_26_3 = 6573;
     public static final int LEGACY_ROUTE_INDEX_26_2 = 6143;
     public static final int TOPOLOGY_INDEX = 42;
     public static final int MIN_SELECTOR_PAGE = 1;
@@ -272,10 +269,11 @@ public final class SlabRigHangingDirectState {
             requireSha256(universeHash, "universeHash");
             requireSha256(planHash, "planHash");
             requireText(semanticPageId, "semanticPageId");
-            if ((routeIndex != ROUTE_INDEX && routeIndex != LEGACY_ROUTE_INDEX_26_2) || topologyIndex != TOPOLOGY_INDEX
+            if ((routeIndex != ROUTE_INDEX && routeIndex != LEGACY_ROUTE_INDEX_26_3
+                    && routeIndex != LEGACY_ROUTE_INDEX_26_2) || topologyIndex != TOPOLOGY_INDEX
                     || selectorPage < MIN_SELECTOR_PAGE || selectorPage > MAX_SELECTOR_PAGE) {
                 throw new IllegalArgumentException(
-                        "production direct state accepts only route 6573/topology 42/pages 1..4");
+                        "invalid direct route, topology or selector page");
             }
             if (caseCount <= 0 || caseCount > SlabRigHangingPaintingPlan.PAGE_SIZE) {
                 throw new IllegalArgumentException(

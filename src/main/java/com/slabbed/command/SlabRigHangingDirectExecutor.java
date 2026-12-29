@@ -2178,7 +2178,7 @@ public final class SlabRigHangingDirectExecutor {
                 .filter(SlabRigHangingDirectState.TickCredit::loaded)
                 .mapToInt(SlabRigHangingDirectState.TickCredit::observedEntityTicks)
                 .min().orElse(0);
-        return "Slabbed direct 6573/42/" + state.run().selectorPage()
+        return "Slabbed direct " + state.run().routeIndex() + "/42/" + state.run().selectorPage()
                 + " schema=" + (state.format().legacy() ? "legacy-v1-clear-only" : "v2")
                 + " phase=" + state.phase()
                 + " run=" + state.run().runId().substring(0, 12)
@@ -2241,7 +2241,7 @@ public final class SlabRigHangingDirectExecutor {
         field(out, "universe_hash", run.universeHash());
         field(out, "plan_hash", run.planHash());
         field(out, "semantic_page_id", run.semanticPageId());
-        field(out, "address", ROUTE + "/" + TOPOLOGY + "/" + run.selectorPage());
+        field(out, "address", run.routeIndex() + "/" + run.topologyIndex() + "/" + run.selectorPage());
         field(out, "case_count", Integer.toString(run.caseCount()));
         field(out, "origin", run.base().toString());
         field(out, "facing", run.facing());

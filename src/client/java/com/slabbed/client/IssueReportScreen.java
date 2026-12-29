@@ -67,8 +67,8 @@ final class IssueReportScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float delta) {
-        super.extractBackground(g, mx, my, delta);
+    public void extractBackground(GuiGraphicsExtractor g) {
+        super.extractBackground(g);
         if (versions.kind() == IssueReport.Kind.BUG) return;
         int left = (width - contentWidth()) / 2 - 13;
         int right = width - left;

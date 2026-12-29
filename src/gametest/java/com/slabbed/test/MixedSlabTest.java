@@ -64,7 +64,7 @@ public final class MixedSlabTest {
                             && materials.top().is(Blocks.PURPUR_SLAB)
                             && materials.top().getValue(SlabBlock.TYPE) == SlabType.TOP,
                     "Saving and loading should keep copper below purpur");
-            var drops = Block.getDrops(mixed, level, pos, restored);
+            var drops = Block.getDrops(mixed, level, pos, restored, null, ItemStack.EMPTY);
             helper.assertTrue(drops.size() == 2 && drops.get(0).is(copperSlab.asItem())
                             && drops.get(1).is(Items.PURPUR_SLAB),
                     "Breaking the pair should return both original slab items");

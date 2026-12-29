@@ -5,7 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.gameevent.GameEvent;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.level.Level;
@@ -53,9 +53,9 @@ public final class MixedSlabEntity extends BlockEntity {
         BlockState state = getBlockState();
         SlabAnchorAttachment.writePlacementDy(level, pos, placement.height());
         level.sendBlockUpdated(pos, state, state, Block.UPDATE_CLIENTS);
-        var sound = state.getSoundType();
-        level.playSound(null, pos, sound.getPlaceSound(), SoundSource.BLOCKS,
-                (sound.getVolume() + 1.0f) / 2.0f, sound.getPitch() * 0.8f);
+        var sounds = state.getSounds(level);
+        sounds.placeSound().ifPresent(sound -> level.playSound(null, pos, sound, SoundSource.BLOCKS,
+                (sounds.volume() + 1.0f) / 2.0f, sounds.pitch() * 0.8f));
         level.gameEvent(placement.player(), GameEvent.BLOCK_PLACE, pos);
     }
 
@@ -93,7 +93,7 @@ public final class MixedSlabEntity extends BlockEntity {
     }
 
     @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+    public CompoundTag getUpdateTag(HolderGetter.Provider registries) {
         return saveWithoutMetadata(registries);
     }
 

@@ -42,8 +42,8 @@ public final class SlabRigHangingCatalogTest {
     // real placement transaction): the catalog delta was verified to be EXACTLY the two fixture
     // items, both in the excluded partition with the explicit no-hanging-route reason. Any other
     // change to this hash still demands the same delta-inspection before touching this constant.
-    private static final String EXPECTED_26_3_CATALOG_HASH =
-            "1da029b4764d4bfde1dd0464041f64fff40fdbff9ae1f01dcfed7dcaf41b3d2e";
+    private static final String EXPECTED_26_4_CATALOG_HASH =
+            "841493fc2beda3931b963969f08895885233706fab15a5e6eaf64542f097300e";
 
     @GameTest(structure = "slabbed_gametest:empty")
     public void hangingRuntimeSnapshotBindsFullPaintingRegistry(GameTestHelper helper) {
@@ -234,16 +234,16 @@ public final class SlabRigHangingCatalogTest {
                 throw helper.assertionException("RIG-3 item appears twice: " + item.id());
             }
         }
-        if (snapshot.items().size() != 168) {
-            throw helper.assertionException("RIG-3 primary hanging/attachment union expected 168 items, got "
+        if (snapshot.items().size() != 169) {
+            throw helper.assertionException("RIG-3 primary hanging/attachment union expected 169 items, got "
                     + snapshot.items().size());
         }
         long blockItems = snapshot.items().stream().filter(SlabRigHangingCatalog.CatalogItem::blockItem).count();
-        // 1492 = 1490 vanilla-runtime exclusions (26.3-pre-1) + the two compat-eligibility twin fixture items
+        // 1519 = 1517 vanilla-runtime exclusions (26.4) + the two compat-eligibility twin fixture items
         // (BlockItems registered so rows can drive the real placement transaction; both excluded
         // here with the explicit no-hanging-route reason).
-        if (blockItems != 164L || snapshot.items().size() - blockItems != 4L
-                || snapshot.excludedItems().size() != 1492) {
+        if (blockItems != 165L || snapshot.items().size() - blockItems != 4L
+                || snapshot.excludedItems().size() != 1519) {
             throw helper.assertionException("RIG-3 primary/remainder cardinality changed: block="
                     + blockItems + " entity=" + (snapshot.items().size() - blockItems)
                     + " excluded=" + snapshot.excludedItems().size());
@@ -283,16 +283,16 @@ public final class SlabRigHangingCatalogTest {
         expect(helper, counts, SlabRigHangingCatalog.Family.ROD, 9);
         expect(helper, counts, SlabRigHangingCatalog.Family.AMETHYST_CLUSTER, 4);
         expect(helper, counts, SlabRigHangingCatalog.Family.MULTIFACE, 3);
-        expect(helper, counts, SlabRigHangingCatalog.Family.SPELEOTHEM, 2);
+        expect(helper, counts, SlabRigHangingCatalog.Family.SPELEOTHEM, 3);
         expect(helper, counts, SlabRigHangingCatalog.Family.CEILING_GROWTH, 5);
         expect(helper, counts, SlabRigHangingCatalog.Family.WALL_ATTACHMENT, 4);
         expect(helper, counts, SlabRigHangingCatalog.Family.WALL_CARPET_STATE, 1);
         expect(helper, counts, SlabRigHangingCatalog.Family.GENERATED_HANGING_STATE, 1);
         expect(helper, counts, SlabRigHangingCatalog.Family.SHELF, 13);
         expect(helper, counts, SlabRigHangingCatalog.Family.LEASH_KNOT_ENTITY, 1);
-        if (!snapshot.catalogHash().equals(EXPECTED_26_3_CATALOG_HASH)) {
-            throw helper.assertionException("RIG-3 26.3 golden catalog hash changed: expected="
-                    + EXPECTED_26_3_CATALOG_HASH + " actual=" + snapshot.catalogHash());
+        if (!snapshot.catalogHash().equals(EXPECTED_26_4_CATALOG_HASH)) {
+            throw helper.assertionException("RIG-3 26.4 golden catalog hash changed: expected="
+                    + EXPECTED_26_4_CATALOG_HASH + " actual=" + snapshot.catalogHash());
         }
         System.out.println("RIG3-CATALOG | hash=" + snapshot.catalogHash()
                 + " runtimeItems=" + snapshot.runtimeItemCount()
@@ -361,7 +361,8 @@ public final class SlabRigHangingCatalogTest {
         expect(helper, counts, SlabRigHangingCatalog.Family.ROD, 240);
         expect(helper, counts, SlabRigHangingCatalog.Family.AMETHYST_CLUSTER, 96);
         expect(helper, counts, SlabRigHangingCatalog.Family.MULTIFACE, 441);
-        expect(helper, counts, SlabRigHangingCatalog.Family.SPELEOTHEM, 48);
+        expect(helper, counts, SlabRigHangingCatalog.Family.SPELEOTHEM, 72);
+        expectSubjectRoutes(helper, snapshot, "minecraft:icicle", 24);
         expect(helper, counts, SlabRigHangingCatalog.Family.CEILING_GROWTH, 2359);
         expect(helper, counts, SlabRigHangingCatalog.Family.WALL_ATTACHMENT, 145);
         expect(helper, counts, SlabRigHangingCatalog.Family.WALL_CARPET_STATE, 416);
@@ -389,7 +390,7 @@ public final class SlabRigHangingCatalogTest {
         expectSubjectRoutes(helper, snapshot, "minecraft:end_rod", 48);
         expectSubjectRoutes(helper, snapshot, "minecraft:oak_shelf", 288);
         expectSubjectRoutes(helper, snapshot, "minecraft:lead", 1);
-        if (snapshot.routes().size() != 41_348 || snapshot.chainTerminalRoutes().size() != 10404) {
+        if (snapshot.routes().size() != 41_372 || snapshot.chainTerminalRoutes().size() != 10424) {
             throw helper.assertionException("RIG-3 route/terminal expansion changed: routes="
                     + snapshot.routes().size() + " terminals=" + snapshot.chainTerminalRoutes().size());
         }
@@ -733,8 +734,8 @@ public final class SlabRigHangingCatalogTest {
             throw helper.assertionException("RIG-3 ceiling support frames lost a slab owner form: "
                     + SlabRigHangingCatalog.ceilingSupportFrames());
         }
-        if (snapshot.totalCases() != 133_229_312L || snapshot.pageCount() != 8_326_832) {
-            throw helper.assertionException("RIG-3 exact 26.3 case/page cardinality changed: cases="
+        if (snapshot.totalCases() != 133_481_728L || snapshot.pageCount() != 8_342_608) {
+            throw helper.assertionException("RIG-3 exact 26.4 case/page cardinality changed: cases="
                     + snapshot.totalCases() + " pages=" + snapshot.pageCount());
         }
         helper.succeed();
@@ -800,7 +801,7 @@ public final class SlabRigHangingCatalogTest {
                 "schema\tslabbed-rig-hanging-catalog-v1",
                 "case_index_contract_version\trig3-case-index-v1",
                 "page_size\t16",
-                "page_count\t8326832",
+                "page_count\t8342608",
                 "case_kind_order\tDIRECT,CHAIN_ONLY,CHAIN_TERMINAL",
                 "case_axes_DIRECT\troute,topology",
                 "case_axes_CHAIN_ONLY\tchain_pattern,chain_support_frame,topology",
@@ -959,8 +960,8 @@ public final class SlabRigHangingCatalogTest {
                         "case_axes_CHAIN_ONLY\tchain_support_frame,chain_pattern,topology"),
                 "within-kind axis order");
         requireHashMutation(helper, snapshot, canonicalBody,
-                canonicalBody.replace("page_size\t16\npage_count\t8326832",
-                        "page_size\t8\npage_count\t15579104"),
+                canonicalBody.replace("page_size\t16\npage_count\t8342608",
+                        "page_size\t8\npage_count\t16685216"),
                 "page geometry");
         helper.succeed();
     }

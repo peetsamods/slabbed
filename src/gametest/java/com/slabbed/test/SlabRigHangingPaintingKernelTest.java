@@ -89,7 +89,7 @@ public final class SlabRigHangingPaintingKernelTest {
                 catalog, world.registryAccess());
         SlabRigHangingPaintingPlan.Universe universe = SlabRigHangingPaintingPlan.snapshot(catalog, runtime);
         SlabRigHangingPaintingPlan.PagePlan plannerPage = SlabRigHangingPaintingPlan.page(
-                universe, 6573, 42, 1);
+                universe, 6579, 42, 1);
         AdaptedPage adapted = adaptPlannerPage(helper, plannerPage);
         SlabRigHangingKernelArtifacts.PagePlan artifactPage = artifactPage(adapted);
         SlabRigHangingKernelArtifacts.RunIdentity run = new SlabRigHangingKernelArtifacts.RunIdentity(
@@ -180,7 +180,7 @@ public final class SlabRigHangingPaintingKernelTest {
                 catalog, world.registryAccess());
         SlabRigHangingPaintingPlan.Universe universe = SlabRigHangingPaintingPlan.snapshot(catalog, runtime);
         SlabRigHangingPaintingPlan.PagePlan plannerPage = SlabRigHangingPaintingPlan.page(
-                universe, 6573, 42, 1);
+                universe, 6579, 42, 1);
         AdaptedPage adapted = adaptPlannerPage(helper, plannerPage);
         SlabRigHangingKernelArtifacts.RunIdentity run = new SlabRigHangingKernelArtifacts.RunIdentity(
                 plannerPage.planHash(), testBuildSha(), BuildStamp.RUNTIME_CONTENT_SHA256,
@@ -455,9 +455,9 @@ public final class SlabRigHangingPaintingKernelTest {
     /** Converts the pure planner's one relative page into one finite absolute disposable-world board. */
     private static AdaptedPage adaptPlannerPage(GameTestHelper helper,
                                                 SlabRigHangingPaintingPlan.PagePlan page) {
-        if (page.routeIndex() != 6573 || page.topologyIndex() != 42 || page.selectorPage() != 1
+        if (page.routeIndex() != 6579 || page.topologyIndex() != 42 || page.selectorPage() != 1
                 || page.cases().size() != SlabRigHangingPaintingPlan.PAGE_SIZE) {
-            throw helper.assertionException("kernel adapter accepts only route6573/topology42/page1");
+            throw helper.assertionException("kernel adapter accepts only route6579/topology42/page1");
         }
         BlockPos origin = helper.absolutePos(new BlockPos(8, 3, 8));
         List<AdaptedCase> cases = new ArrayList<>(page.cases().size());
@@ -1027,7 +1027,7 @@ public final class SlabRigHangingPaintingKernelTest {
         ProblemReporter.Collector problems = new ProblemReporter.Collector();
         TagValueOutput output = TagValueOutput.createWithContext(problems,
                 helper.getLevel().registryAccess());
-        if (!entity.save(output) || !problems.isEmpty()) {
+        if (!entity.save(output) || problems.hasAnyProblems()) {
             throw helper.assertionException("entity NBT save failed: " + problems.getTreeReport());
         }
         return output.buildResult();
@@ -1045,7 +1045,7 @@ public final class SlabRigHangingPaintingKernelTest {
         }
         ProblemReporter.Collector problems = new ProblemReporter.Collector();
         TagValueOutput output = TagValueOutput.createWithContext(problems, world.registryAccess());
-        if (!entity.save(output) || !problems.isEmpty()) {
+        if (!entity.save(output) || problems.hasAnyProblems()) {
             return "SAVE_FAILURE:" + problems.getTreeReport();
         }
         return entity.getType() + "|" + entity.getUUID() + "|" + aabbHex(entity.getBoundingBox())

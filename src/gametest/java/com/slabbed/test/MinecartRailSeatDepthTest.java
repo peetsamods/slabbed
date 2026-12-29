@@ -16,6 +16,7 @@ import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.minecart.NewMinecartBehavior;
 import net.minecraft.world.entity.vehicle.minecart.OldMinecartBehavior;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RailBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -105,7 +106,7 @@ public final class MinecartRailSeatDepthTest {
         AbstractMinecart cart = AbstractMinecart.createMinecart(
                 level,
                 railAbs.getX() + 0.5d, railAbs.getY() + RAIL_LIFT, railAbs.getZ() + 0.5d,
-                EntityTypes.MINECART, EntitySpawnReason.SPAWN_ITEM_USE, ItemStack.EMPTY, null);
+                EntitySpawnReason.SPAWN_ITEM_USE, new ItemStack(Items.MINECART), null);
         if (cart == null) {
             throw new IllegalStateException("premise: could not create a minecart");
         }

@@ -11,7 +11,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 MC="${1:-$(grep '^minecraft_version=' gradle.properties | cut -d= -f2)}"
-NEO="${2:-$(grep '^neo_version=' gradle.properties | cut -d= -f2)}"
+NEO="${2:-$(awk -F= -v key="neo_version_$MC" '$1 == key { print $2 }' gradle.properties)}"
+if [ -z "$NEO" ]; then echo "missing NeoForge pin for $MC" >&2; exit 2; fi
 GUH="${GRADLE_USER_HOME:-$HOME/.gradle}"
 PATCHED="build/moddev/artifacts/minecraft-patched-$NEO-merged.jar"
 UNIVERSAL="$(find "$GUH/caches/modules-2" -name "neoforge-$NEO-universal.jar" | head -1)"

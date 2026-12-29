@@ -2,6 +2,7 @@ package com.slabbed.test.client;
 
 import com.slabbed.client.BetaNoticeClient;
 import com.slabbed.gametest.GameTest;
+import com.slabbed.loader.Loader;
 import net.minecraft.gametest.framework.GameTestHelper;
 
 import java.util.Locale;
@@ -18,6 +19,21 @@ import java.util.Locale;
  * every future version bump without edits.
  */
 public final class BetaNoticeVersionChannelTest {
+
+    @GameTest(structure = "slabbed_gametest:empty")
+    public void loadedModsIdentifyTheRunningGame(GameTestHelper helper) {
+        String minecraft = net.minecraft.SharedConstants.getCurrentVersion().id();
+        String version = Loader.modVersion("slabbed").orElseThrow();
+        if (!minecraft.equals(Loader.minecraftVersion()) || !version.endsWith("+" + minecraft + "-neoforge")) {
+            throw helper.assertionException("Slabbed version " + version + " does not identify Minecraft " + minecraft);
+        }
+        for (String id : new String[] {"slabbed_gametest", "slabbed_diagnostics"}) {
+            if (Loader.modVersion(id).filter(version::equals).isEmpty()) {
+                throw helper.assertionException(id + " must match the loaded Slabbed build " + version);
+            }
+        }
+        helper.succeed();
+    }
 
     @GameTest(structure = "slabbed_gametest:empty")
     public void alphaVersionYieldsAlphaChannel(GameTestHelper helper) {

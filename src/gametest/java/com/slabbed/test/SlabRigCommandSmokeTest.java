@@ -15,6 +15,8 @@ import com.slabbed.util.SlabSupport;
 import com.slabbed.gametest.GameTest;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.ParseContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -57,13 +59,13 @@ public final class SlabRigCommandSmokeTest {
     public void slabrigIsRegisteredInProductionServerDispatcher(GameTestHelper h) {
         ServerLevel world = h.getLevel();
         CommandSourceStack source = sourceAt(world, h.absolutePos(new BlockPos(1, 2, 1)));
-        CommandDispatcher<CommandSourceStack> live = world.getServer().getCommands().getDispatcher();
-        if (live.getRoot().getChild("slabrig") == null) {
+        Commands live = world.getServer().getCommands();
+        if (liveSlabrigNode(h, live, source) == null) {
             throw h.assertionException(
                     "production server dispatcher is missing /slabrig after Slabbed.onInitialize");
         }
         try {
-            int result = live.execute("slabrig catalog", source);
+            int result = tryExec(live, source, "slabrig catalog");
             if (result != 1) {
                 throw h.assertionException(
                         "production-dispatcher /slabrig catalog must execute successfully, got " + result);
@@ -115,8 +117,8 @@ public final class SlabRigCommandSmokeTest {
         CommandSourceStack source = sourceAt(world, h.absolutePos(new BlockPos(1, 2, 1)))
                 .withSource(capture);
         String before = noWorldFingerprint(h, world, source);
-        CommandDispatcher<CommandSourceStack> live = world.getServer().getCommands().getDispatcher();
-        var slabrigNode = live.getRoot().getChild("slabrig");
+        Commands live = world.getServer().getCommands();
+        var slabrigNode = liveSlabrigNode(h, live, source);
         if (slabrigNode == null || slabrigNode.getChild("hangs") == null
                 || slabrigNode.getChild("hangs").getChild("catalog") == null) {
             throw h.assertionException("production dispatcher lacks exact /slabrig hangs catalog nodes");
@@ -146,10 +148,10 @@ public final class SlabRigCommandSmokeTest {
         }
         String status = String.join("\n", messages);
         for (String required : new String[]{
-                // runtimeItems: 1658 vanilla (26.3-pre-1) + the two compat-eligibility twin fixture BlockItems.
-                "[slabrig] hangs catalog", "runtimeItems=1660", "subjects=168", "routes=41348",
+                // runtimeItems: 1686 vanilla (26.4) + the two compat-eligibility twin fixture BlockItems.
+                "[slabrig] hangs catalog", "runtimeItems=1688", "subjects=169", "routes=41372",
                 "paintingVariants=51", "randomPlaceable=47", "catalogHash=",
-                "minecraft=26.3", "runtimeContentSha256=", "paintingRegistry=minecraft:painting_variant",
+                "minecraft=" + com.slabbed.loader.Loader.minecraftVersion() + " ", "runtimeContentSha256=", "paintingRegistry=minecraft:painting_variant",
                 "placeableTag=minecraft:placeable", "paintingComponent=minecraft:painting/variant",
                 "paintingHash=", "executionIdentity=", "artifactSha256=",
                 "playerProof=ABSENT", "worldMutation=NONE", "artifact="}) {
@@ -167,8 +169,8 @@ public final class SlabRigCommandSmokeTest {
         CommandSourceStack source = sourceAt(world, h.absolutePos(new BlockPos(1, 2, 1)));
         String before = noWorldFingerprint(h, world, source);
 
-        CommandDispatcher<CommandSourceStack> live = world.getServer().getCommands().getDispatcher();
-        var slabrig = live.getRoot().getChild("slabrig");
+        Commands live = world.getServer().getCommands();
+        var slabrig = liveSlabrigNode(h, live, source);
         var hangs = slabrig == null ? null : slabrig.getChild("hangs");
         if (hangs == null || hangs.getChild("catalog") == null) {
             throw h.assertionException("RIG-3B3A grammar test lost the existing hangs catalog node");
@@ -184,7 +186,7 @@ public final class SlabRigCommandSmokeTest {
         for (int page = 1; page <= 4; page++) {
             for (String suffix : List.of("", " force")) {
                 var valid = isolated.parse(
-                        "slabrig hangs direct 6573 topology 42 paintings " + page + suffix,
+                        "slabrig hangs direct 6579 topology 42 paintings " + page + suffix,
                         source);
                 if (valid.getReader().canRead() || !valid.getExceptions().isEmpty()
                         || valid.getContext().getCommand() == null) {
@@ -198,17 +200,18 @@ public final class SlabRigCommandSmokeTest {
                 "slabrig hangs direct force",
                 "slabrig hangs direct 6142 topology 42 paintings 1",
                 "slabrig hangs direct 6144 topology 42 paintings 1",
-                "slabrig hangs direct 6573 topology 41 paintings 1",
-                "slabrig hangs direct 6573 topology 43 paintings 1",
-                "slabrig hangs direct 6573 42 1",
-                "slabrig hangs direct 6573 42 paintings 1",
-                "slabrig hangs direct 6573 topology 42 1",
-                "slabrig hangs direct 6573 topology 42 paintings",
-                "slabrig hangs direct 6573 topology 42 paintings 0",
-                "slabrig hangs direct 6573 topology 42 paintings 5",
-                "slabrig hangs direct 6573 paintings 1 topology 42",
-                "slabrig hangs direct 6573 topology 42 paintings 1 junk",
-                "slabrig hangs direct 6573 topology 42 paintings 1 force junk")) {
+                "slabrig hangs direct 6573 topology 42 paintings 1",
+                "slabrig hangs direct 6579 topology 41 paintings 1",
+                "slabrig hangs direct 6579 topology 43 paintings 1",
+                "slabrig hangs direct 6579 42 1",
+                "slabrig hangs direct 6579 42 paintings 1",
+                "slabrig hangs direct 6579 topology 42 1",
+                "slabrig hangs direct 6579 topology 42 paintings",
+                "slabrig hangs direct 6579 topology 42 paintings 0",
+                "slabrig hangs direct 6579 topology 42 paintings 5",
+                "slabrig hangs direct 6579 paintings 1 topology 42",
+                "slabrig hangs direct 6579 topology 42 paintings 1 junk",
+                "slabrig hangs direct 6579 topology 42 paintings 1 force junk")) {
             var parsed = isolated.parse(invalid, source);
             if (!parsed.getReader().canRead() && parsed.getExceptions().isEmpty()
                     && parsed.getContext().getCommand() != null) {
@@ -1173,6 +1176,24 @@ public final class SlabRigCommandSmokeTest {
         CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
         SlabRigCommand.register(dispatcher);
         return tryExec(dispatcher, source, command);
+    }
+
+    private static com.mojang.brigadier.tree.CommandNode<CommandSourceStack> liveSlabrigNode(
+            GameTestHelper helper, Commands commands, CommandSourceStack source) {
+        try {
+            return commands.parseBox().parse("slabrig catalog", ParseContext.of(source)).unpack()
+                    .getTopContext().getRootNode().getChild("slabrig");
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException error) {
+            throw helper.assertionException("Server could not parse /slabrig catalog: " + error.getMessage());
+        }
+    }
+
+    private static int tryExec(Commands commands, CommandSourceStack source, String command) {
+        int[] result = {-1};
+        commands.performPrefixedCommand(source.withCallback((success, value) -> {
+            result[0] = success ? value : -1;
+        }), command);
+        return result[0];
     }
 
     private static int tryExec(CommandDispatcher<CommandSourceStack> dispatcher,
