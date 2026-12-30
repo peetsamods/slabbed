@@ -1,0 +1,22 @@
+{
+  "required": true,
+  "package": "com.slabbed.test.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "SlabRigCommandGameTestMixin",
+    "BlockItemFixtureGameTestMixin",
+    "TerrainSlabsCompatGameTestMixin",
+    "PendingHangChunkMixin",
+    "RenderAttachmentReadGameTestMixin",
+    "RenderChunkLookupGameTestMixin",
+    "AbstractArrowLifecycleAccessor"
+  ],
+  "client": [
+    "PlacementDyPredictionJournalGameTestMixin",
+    "ClientLevelParticleCaptureMixin",
+    "ClientLevelSinkParticleCaptureMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
