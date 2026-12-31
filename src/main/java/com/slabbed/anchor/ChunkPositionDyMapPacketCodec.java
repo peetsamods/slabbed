@@ -44,6 +44,7 @@ final class ChunkPositionDyMapPacketCodec {
     private static final int WORDS_PER_SECTION = 64;
     private static final int MAX_SECTION_GROUPS = 4_096;
     private static final int CELLS_PER_SECTION = 4_096;
+    private static final int MAX_DECODED_POSITIONS = ChunkPositionSetPacketCodec.MAX_DECODED_POSITIONS;
     private static final byte MODE_UNIFORM = 0;
     private static final byte MODE_PER_CELL = 1;
 
@@ -159,7 +160,8 @@ final class ChunkPositionDyMapPacketCodec {
         }
 
         int paletteSize = buf.readVarInt();
-        if (paletteSize < 0 || paletteSize > buf.readableBytes() / Long.BYTES) {
+        if (paletteSize < 0 || paletteSize > MAX_DECODED_POSITIONS
+                || paletteSize > buf.readableBytes() / Long.BYTES) {
             throw new IllegalArgumentException(
                     "Invalid placement-dy attachment palette size " + paletteSize);
         }
@@ -174,16 +176,27 @@ final class ChunkPositionDyMapPacketCodec {
                     "Invalid placement-dy attachment section count " + sectionCount);
         }
 
-        Long2DoubleOpenHashMap map = newDyMap(sectionCount * 64);
+        Long2DoubleOpenHashMap map = newDyMap(Math.min(MAX_DECODED_POSITIONS, sectionCount * 64));
+        int decodedPositions = 0;
         for (int sectionIndex = 0; sectionIndex < sectionCount; sectionIndex++) {
             int chunkX = buf.readVarInt();
             int sectionY = buf.readVarInt();
             int chunkZ = buf.readVarInt();
+            ChunkPositionSetPacketCodec.requireRepresentableSection(chunkX, sectionY, chunkZ);
             long nonEmptyWordMask = buf.readLong();
+            if (Long.bitCount(nonEmptyWordMask) > buf.readableBytes() / Long.BYTES) {
+                throw new IllegalArgumentException("Truncated placement height masks");
+            }
             long[] words = new long[WORDS_PER_SECTION];
             for (int wordIndex = 0; wordIndex < WORDS_PER_SECTION; wordIndex++) {
                 if ((nonEmptyWordMask & (1L << wordIndex)) != 0L) {
-                    words[wordIndex] = buf.readLong();
+                    long word = buf.readLong();
+                    int positionsInWord = Long.bitCount(word);
+                    if (positionsInWord > MAX_DECODED_POSITIONS - decodedPositions) {
+                        throw new IllegalArgumentException("Placement height attachment exceeds decoded position limit");
+                    }
+                    decodedPositions += positionsInWord;
+                    words[wordIndex] = word;
                 }
             }
 
@@ -233,7 +246,7 @@ final class ChunkPositionDyMapPacketCodec {
 
     private static Long2DoubleOpenHashMap decodeLegacy(RegistryFriendlyByteBuf buf, int count) {
         // Sixteen bytes per legacy entry: an eight-byte packed position plus an eight-byte double.
-        if (count > buf.readableBytes() / (Long.BYTES * 2)) {
+        if (count > MAX_DECODED_POSITIONS || count > buf.readableBytes() / (Long.BYTES * 2)) {
             throw new IllegalArgumentException(
                     "Legacy placement-dy attachment count " + count
                             + " exceeds remaining packet bytes");
