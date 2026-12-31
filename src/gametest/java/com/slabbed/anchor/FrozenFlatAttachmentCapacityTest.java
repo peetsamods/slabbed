@@ -170,6 +170,46 @@ public final class FrozenFlatAttachmentCapacityTest {
         }
     }
 
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void syncedSnapshotMustBelongToItsChunkAndDimension(GameTestHelper helper) {
+        var owned = new LongOpenHashSet();
+        owned.add(BlockPos.asLong(-1, 0, -16));
+        owned.add(BlockPos.asLong(-16, 31, -1));
+        if (!ChunkPositionSnapshotValidator.isValid(-1, -1, 0, 32, owned)
+                || ChunkPositionSnapshotValidator.isValid(0, -1, 0, 32, owned)
+                || ChunkPositionSnapshotValidator.isValid(-1, -1, 0, 31, owned)) {
+            throw helper.assertionException("Snapshot ownership must honor chunk boundaries and the build-height range");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(structure = "fabric-gametest-api-v1:empty")
+    public void synchronizedRenderWorkCoalescesAndDrainsWithinBudget(GameTestHelper helper) {
+        var queue = new BoundedDirtySectionQueue();
+        var oneSection = java.util.Map.of(0, BoundedDirtySectionQueue.DirtyBounds.at(0, 0, 0));
+        for (int i = 0; i < 16; i++) queue.enqueueAll(0, 0, oneSection);
+        if (queue.size() != 1) throw helper.assertionException("Repeated updates must coalesce");
+        for (int x = 1; x < BoundedDirtySectionQueue.MAX_PENDING_CHUNKS; x++) {
+            if (!queue.enqueueAll(x, 0,
+                    java.util.Map.of(0, BoundedDirtySectionQueue.DirtyBounds.at(x << 4, 0, 0)))) {
+                throw helper.assertionException("Pending work should be accepted up to the capacity");
+            }
+        }
+        var outside = java.util.Map.of(0,
+                BoundedDirtySectionQueue.DirtyBounds.at(BoundedDirtySectionQueue.MAX_PENDING_CHUNKS << 4, 0, 0));
+        if (queue.enqueueAll(BoundedDirtySectionQueue.MAX_PENDING_CHUNKS, 0, outside)) {
+            throw helper.assertionException("The queue must decline work beyond its capacity");
+        }
+        var drained = queue.drain(BoundedDirtySectionQueue.MAX_SECTIONS_PER_DRAIN,
+                BoundedDirtySectionQueue.MAX_CELLS_PER_DRAIN, 0, 0, 0, ignored -> {});
+        if (drained.sections() != BoundedDirtySectionQueue.MAX_SECTIONS_PER_DRAIN
+                || !queue.beginRendererRecovery() || queue.size() != 0
+                || !queue.consumeRendererReloadRequired() || queue.consumeRendererReloadRequired()) {
+            throw helper.assertionException("Draining and overflow recovery must remain bounded");
+        }
+        helper.succeed();
+    }
+
     private static RegistryFriendlyByteBuf newBuffer(GameTestHelper helper) {
         return new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
     }

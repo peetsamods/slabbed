@@ -1,16 +1,19 @@
 package com.slabbed.client;
 
 import com.slabbed.Slabbed;
+import com.slabbed.anchor.BoundedDirtySectionQueue;
+import com.slabbed.anchor.BoundedDirtySectionQueue.DirtyBounds;
+import com.slabbed.anchor.ChunkPositionSnapshotValidator;
 import com.slabbed.anchor.SlabAnchorAttachment;
 import com.slabbed.anchor.PublishedRenderAttachments;
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
-import com.slabbed.util.SlabSupport;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.BlockGetter;
@@ -18,7 +21,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.util.HashMap;
@@ -27,7 +29,7 @@ import java.util.List;
 
 /**
  * Schedules a client-side block rerender for every anchored/lowered-carrier
- * position when synced chunk attachments change on the client.
+ * section affected by a synced chunk attachment change.
  *
  * <p>Without this, the first chunk render may run before the attachment sync
  * packet arrives, causing {@code SlabSupport.getYOffset} to return 0.0 (no
@@ -36,13 +38,13 @@ import java.util.List;
  * visual stays stale until something else forces a section rebuild.
  *
  * <p>Fix: hook {@code AttachmentTarget.onAttachedSet} on every newly-loaded
- * client chunk and refresh each position in the union of the old and new
- * anchor sets.
+ * client chunk and coalesce the affected sections before refreshing the renderer.
  */
 @Environment(EnvType.CLIENT)
 public final class SlabAnchorClientSync {
 
     private static final PublishedRenderAttachments RENDER_ATTACHMENTS = new PublishedRenderAttachments();
+    private static final BoundedDirtySectionQueue PENDING_RERENDERS = new BoundedDirtySectionQueue();
     private static final List<AttachmentType<LongOpenHashSet>> RENDER_MARKERS = List.of(
             SlabAnchorAttachment.ANCHOR_TYPE,
             SlabAnchorAttachment.FROZEN_FLAT_TYPE,
@@ -76,12 +78,62 @@ public final class SlabAnchorClientSync {
         SlabAnchorAttachment.clientEffectivePlacementDyLookup = PlacementDyPredictionJournal::effectiveFact;
 
         RENDER_ATTACHMENTS.reset(Minecraft.getInstance().level);
-        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> RENDER_ATTACHMENTS.activate(level));
-        ClientPlayConnectionEvents.INIT.register((handler, client) -> RENDER_ATTACHMENTS.reset(null));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> RENDER_ATTACHMENTS.reset(null));
-        ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) ->
-                RENDER_ATTACHMENTS.unload(level, ChunkPos.pack(chunk.getPos().x(), chunk.getPos().z()), chunk));
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> {
+            PENDING_RERENDERS.clear();
+            RENDER_ATTACHMENTS.activate(level);
+        });
+        ClientPlayConnectionEvents.INIT.register((handler, client) -> resetRenderState());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> resetRenderState());
+        ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> {
+            if (RENDER_ATTACHMENTS.capture().level() == level) {
+                PENDING_RERENDERS.removeChunk(chunk.getPos().x(), chunk.getPos().z());
+            }
+            RENDER_ATTACHMENTS.unload(level, ChunkPos.pack(chunk.getPos().x(), chunk.getPos().z()), chunk);
+        });
+        ClientTickEvents.END_CLIENT_TICK.register(SlabAnchorClientSync::drainRerenders);
         ClientChunkEvents.CHUNK_LOAD.register(SlabAnchorClientSync::onChunkLoad);
+    }
+
+    private static void resetRenderState() {
+        PENDING_RERENDERS.clear();
+        RENDER_ATTACHMENTS.reset(null);
+    }
+
+    public static boolean isSyncedSnapshotValid(LevelChunk chunk, AttachmentType<?> type, Object value) {
+        if (value == null) return true;
+        int x = chunk.getPos().x();
+        int z = chunk.getPos().z();
+        int minY = chunk.getLevel().getMinY();
+        int height = chunk.getLevel().getHeight();
+        if (type == SlabAnchorAttachment.PLACEMENT_DY_TYPE) {
+            if (!(value instanceof Long2DoubleOpenHashMap map)
+                    || !ChunkPositionSnapshotValidator.isValid(x, z, minY, height, map.keySet())) return false;
+            for (double dy : map.values()) {
+                if (!Double.isFinite(dy)) return false;
+            }
+        } else if (RENDER_MARKERS.contains(type)) {
+            return value instanceof LongOpenHashSet set
+                    && ChunkPositionSnapshotValidator.isValid(x, z, minY, height, set);
+        }
+        return true;
+    }
+
+    private static void drainRerenders(Minecraft mc) {
+        if (mc.level == null || mc.levelRenderer == null || RENDER_ATTACHMENTS.capture().level() != mc.level) {
+            return;
+        }
+        PENDING_RERENDERS.tickRendererRecovery();
+        if (PENDING_RERENDERS.consumeRendererReloadRequired()) {
+            mc.levelExtractor.allChanged();
+            return;
+        }
+        // Each region lies within one source section. The canonical conversion marks a fixed
+        // neighborhood for both plain anchors and compound markers.
+        PENDING_RERENDERS.drain(BoundedDirtySectionQueue.MAX_SECTIONS_PER_DRAIN,
+                BoundedDirtySectionQueue.MAX_CELLS_PER_DRAIN, 0, 0, 0, region ->
+                        SlabImportantRemesh.dirtyImportant(mc.level,
+                                SlabGeometricRemeshScheduler.anchorAttachmentDirtySectionBox(
+                                        region.minX(), region.minY(), region.minZ())));
     }
 
     private static void onChunkLoad(net.minecraft.client.multiplayer.ClientLevel world, LevelChunk chunk) {
@@ -117,10 +169,15 @@ public final class SlabAnchorClientSync {
         registerRerenderListener(world, chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE);
         registerDyRerenderListener(world, chunk);
         Long2DoubleOpenHashMap initialDy = chunk.getAttached(SlabAnchorAttachment.PLACEMENT_DY_TYPE);
+        if (!isSyncedSnapshotValid(chunk, SlabAnchorAttachment.PLACEMENT_DY_TYPE, initialDy)) {
+            initialDy = null;
+        }
         long[] positions = dyPositions(initialDy);
         long[][] markers = new long[RENDER_MARKERS.size()][];
         for (int i = 0; i < markers.length; i++) {
-            markers[i] = markerPositions(chunk.getAttached(RENDER_MARKERS.get(i)));
+            AttachmentType<LongOpenHashSet> type = RENDER_MARKERS.get(i);
+            LongOpenHashSet set = chunk.getAttached(type);
+            markers[i] = markerPositions(isSyncedSnapshotValid(chunk, type, set) ? set : null);
         }
         RENDER_ATTACHMENTS.load(world, ChunkPos.pack(chunk.getPos().x(), chunk.getPos().z()), chunk,
                 positions, dyBits(initialDy, positions), markers);
@@ -137,10 +194,7 @@ public final class SlabAnchorClientSync {
         scheduleInitialRerenders(chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_SIDE_UPPER_SLAB_TYPE);
         scheduleInitialRerenders(chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_SIDE_DOUBLE_SLAB_TYPE);
         scheduleInitialRerenders(chunk, SlabAnchorAttachment.COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE);
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.levelRenderer != null) {
-            scheduleRerendersForDyMap(mc, chunk.getAttached(SlabAnchorAttachment.PLACEMENT_DY_TYPE));
-        }
+        if (initialDy != null) enqueuePositions(chunk, initialDy.keySet());
     }
 
     static PublishedRenderAttachments.View captureRenderAttachments() {
@@ -205,8 +259,7 @@ public final class SlabAnchorClientSync {
                 return;
             }
             logReloadJumpSync("attachedSet", chunk, attachmentType, oldSet, newSet);
-            scheduleRerendersForSet(mc, oldSet, attachmentType);
-            scheduleRerendersForSet(mc, newSet, attachmentType);
+            enqueueMarkerChanges(chunk, oldSet, newSet);
         });
     }
 
@@ -227,7 +280,7 @@ public final class SlabAnchorClientSync {
                     if (mc.levelRenderer == null) {
                         return;
                     }
-                    scheduleRerendersForDyDiff(mc, oldMap, newMap);
+                    enqueueDyChanges(chunk, oldMap, newMap);
                 });
     }
 
@@ -282,88 +335,71 @@ public final class SlabAnchorClientSync {
         }
     }
 
-    private static void scheduleRerendersForDyDiff(
-            Minecraft mc,
-            it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap oldMap,
-            it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap newMap
-    ) {
-        LongOpenHashSet keys = new LongOpenHashSet();
+    private static void enqueueDyChanges(
+            LevelChunk chunk, Long2DoubleOpenHashMap oldMap, Long2DoubleOpenHashMap newMap) {
+        Map<Integer, DirtyBounds> sections = new HashMap<>();
         if (oldMap != null) {
             for (long key : oldMap.keySet()) {
-                keys.add(key);
+                if (newMap == null || !newMap.containsKey(key)) {
+                    if (c3RerenderProbeEnabled) recordC3RerenderForTests(BlockPos.of(key));
+                    includeSection(sections, key);
+                }
             }
         }
         if (newMap != null) {
             for (long key : newMap.keySet()) {
-                keys.add(key);
+                if (oldMap == null || !oldMap.containsKey(key)
+                        || Double.doubleToRawLongBits(oldMap.get(key))
+                        != Double.doubleToRawLongBits(newMap.get(key))) {
+                    if (c3RerenderProbeEnabled) recordC3RerenderForTests(BlockPos.of(key));
+                    includeSection(sections, key);
+                }
             }
         }
-        for (long key : keys) {
-            boolean oldPresent = oldMap != null && oldMap.containsKey(key);
-            boolean newPresent = newMap != null && newMap.containsKey(key);
-            long oldBits = oldPresent ? Double.doubleToRawLongBits(oldMap.get(key)) : 0L;
-            long newBits = newPresent ? Double.doubleToRawLongBits(newMap.get(key)) : 0L;
-            if (oldPresent != newPresent || oldBits != newBits) {
-                scheduleExactPlacementDyRerender(BlockPos.of(key));
-            }
-        }
-    }
-
-    private static void scheduleRerendersForDyMap(Minecraft mc, it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap map) {
-        if (map == null || map.isEmpty()) {
-            return;
-        }
-        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
-        for (long packed : map.keySet()) {
-            mutable.set(packed);
-            BlockPos pos = mutable.immutable();
-            if (mc.level != null && mc.level.getBlockState(pos) != null) {
-                scheduleAnchorAttachmentRenderRefresh(mc, pos);
-            }
-        }
+        enqueueSections(chunk, sections);
     }
 
     private static void scheduleInitialRerenders(
-            LevelChunk chunk,
-            AttachmentType<LongOpenHashSet> attachmentType
-    ) {
+            LevelChunk chunk, AttachmentType<LongOpenHashSet> attachmentType) {
         LongOpenHashSet initial = chunk.getAttached(attachmentType);
         logReloadJumpSync("initialRerenderCheck", chunk, attachmentType, null, initial);
-        if (initial != null && !initial.isEmpty()) {
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.levelRenderer != null) {
-                scheduleRerendersForSet(mc, initial, attachmentType);
-            }
+        if (initial != null && isSyncedSnapshotValid(chunk, attachmentType, initial)) {
+            enqueuePositions(chunk, initial);
         }
     }
 
-    private static void scheduleRerendersForSet(
-            Minecraft mc,
-            LongOpenHashSet set,
-            AttachmentType<LongOpenHashSet> attachmentType
-    ) {
-        if (set == null || set.isEmpty()) {
-            return;
-        }
-        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
-        for (long packed : set) {
-            mutable.set(packed);
-            BlockPos rerenderPos = mutable.immutable();
-            BlockState current = mc.level != null
-                    ? mc.level.getBlockState(rerenderPos)
-                    : null;
-            if (current != null) {
-                if (SlabAnchorAttachment.TRACE) {
-                    Slabbed.LOGGER.info("[ANCHOR] client rerender pos={} reason=attachment_sync_or_chunk_load",
-                            rerenderPos.toShortString());
-                }
-                logReloadJumpSyncRerender(rerenderPos, current);
-                if (SlabAnchorAttachment.isCompoundVisibleAttachmentType(attachmentType)) {
-                    scheduleCompoundVisibleRenderRefresh(mc, rerenderPos, current, attachmentType);
-                } else {
-                    scheduleAnchorAttachmentRenderRefresh(mc, rerenderPos);
-                }
+    private static void enqueueMarkerChanges(LevelChunk chunk, LongOpenHashSet oldSet, LongOpenHashSet newSet) {
+        Map<Integer, DirtyBounds> sections = new HashMap<>();
+        if (oldSet != null) {
+            for (long key : oldSet) {
+                if (newSet == null || !newSet.contains(key)) includeSection(sections, key);
             }
+        }
+        if (newSet != null) {
+            for (long key : newSet) {
+                if (oldSet == null || !oldSet.contains(key)) includeSection(sections, key);
+            }
+        }
+        enqueueSections(chunk, sections);
+    }
+
+    private static void enqueuePositions(LevelChunk chunk, it.unimi.dsi.fastutil.longs.LongIterable positions) {
+        Map<Integer, DirtyBounds> sections = new HashMap<>();
+        for (long key : positions) includeSection(sections, key);
+        enqueueSections(chunk, sections);
+    }
+
+    private static void includeSection(Map<Integer, DirtyBounds> sections, long key) {
+        int y = BlockPos.getY(key);
+        int sectionY = y >> 4;
+        if (!sections.containsKey(sectionY)) {
+            sections.put(sectionY, DirtyBounds.at(BlockPos.getX(key), y, BlockPos.getZ(key)));
+        }
+    }
+
+    private static void enqueueSections(LevelChunk chunk, Map<Integer, DirtyBounds> sections) {
+        if (!PENDING_RERENDERS.enqueueAll(chunk.getPos().x(), chunk.getPos().z(), sections)) {
+            PENDING_RERENDERS.beginRendererRecovery();
         }
     }
 
@@ -394,30 +430,6 @@ public final class SlabAnchorClientSync {
         SlabGeometricRemeshScheduler.SectionBox box =
                 SlabGeometricRemeshScheduler.anchorAttachmentDirtySectionBox(pos.getX(), pos.getY(), pos.getZ());
         SlabImportantRemesh.dirtyImportant(mc.level, box);
-    }
-
-    private static void scheduleCompoundVisibleRenderRefresh(
-            Minecraft mc,
-            BlockPos pos,
-            BlockState state,
-            AttachmentType<LongOpenHashSet> attachmentType
-    ) {
-        // The dirty box is in SECTION coords, not block coords (setSectionRangeDirty / the important
-        // accessor forward them with no >>4 conversion — confirmed via bytecode). Feeding raw block coords
-        // (the pre-4df516ab bug) dirtied a 27-section box ~16x too far from pos — e.g. block x=100 dirtied
-        // SECTIONS 99..101 (blocks 1584..1631), nowhere near the actual anchor. Route through the one
-        // canonical block->section conversion SlabGeometricRemeshScheduler.compoundVisibleDirtySectionBox,
-        // shared with the geometric-remesh mixin, so both re-mesh paths agree on the dirty-region shape and
-        // the conversion is pinned by GeometricRemeshSchedulerTest.
-        //
-        // Issue it as an IMPORTANT rebuild (not via setSectionRangeDirty, which hardcodes important=false):
-        // under Sodium important=false defers into the per-frame-budgeted background queue — the
-        // ~30-second-snap delay — while important=true reaches the near-immediate presentation path for a
-        // near-camera section. See SlabGeometricRemeshScheduler.REQUEST_IMPORTANT_REBUILD.
-        SlabGeometricRemeshScheduler.SectionBox box =
-                SlabGeometricRemeshScheduler.compoundVisibleDirtySectionBox(pos.getX(), pos.getY(), pos.getZ());
-        SlabImportantRemesh.dirtyImportant(mc.level, box);
-        logCompoundVisibleRenderRefresh(mc, pos, state, attachmentType);
     }
 
     private static boolean reloadJumpRecorderEnabled() {
@@ -478,19 +490,6 @@ public final class SlabAnchorClientSync {
         logModelDyRerenderEvent(event, type, chunk, oldSet, newSet);
     }
 
-    private static void logReloadJumpSyncRerender(BlockPos pos, BlockState state) {
-        if (!reloadJumpRecorderEnabled()) {
-            logModelDyRerenderBlock(pos, state);
-            return;
-        }
-
-        Slabbed.LOGGER.info(
-                "[BETA4_RELOAD_JUMP_SYNC] event=scheduleBlockRerender pos={} state={} rerenderTriggered=true",
-                pos.toShortString(),
-                state);
-        logModelDyRerenderBlock(pos, state);
-    }
-
     private static void logModelDyRerenderEvent(
             String event,
             String type,
@@ -510,19 +509,6 @@ public final class SlabAnchorClientSync {
                 newSet == null ? 0 : newSet.size(),
                 newSet != null && !newSet.isEmpty(),
                 watchedPositionsInsideChunk(chunk));
-    }
-
-    private static void logModelDyRerenderBlock(BlockPos pos, BlockState state) {
-        if (!modelDyRecorderEnabled()) {
-            return;
-        }
-        Slabbed.LOGGER.info(
-                "[BETA4_MODEL_DY_RERENDER] event=scheduleBlockRerender chunk={},{} pos={} state={} rerenderTriggered=true watchedMatch={}",
-                pos.getX() >> 4,
-                pos.getZ() >> 4,
-                pos.toShortString(),
-                state,
-                watchedPositionsMatching(pos));
     }
 
     private static void logCompoundVisibleClientSync(
@@ -551,61 +537,6 @@ public final class SlabAnchorClientSync {
                 newPresent);
     }
 
-    private static void logCompoundVisibleRenderRefresh(
-            Minecraft mc,
-            BlockPos pos,
-            BlockState state,
-            AttachmentType<LongOpenHashSet> attachmentType
-    ) {
-        if (!SlabAnchorAttachment.beta4CompoundVisibleRenderTraceEnabled()) {
-            return;
-        }
-        String marker = SlabAnchorAttachment.compoundVisibleAttachmentLabel(attachmentType);
-        boolean clientMarker = compoundVisibleClientMarker(mc, pos, state, attachmentType);
-        double slabSupportDy = mc.level == null ? 0.0d : SlabSupport.getYOffset(mc.level, pos, state);
-        double clientDy = mc.level == null ? 0.0d : ClientDy.dyFor(mc.level, pos, state);
-        Slabbed.LOGGER.info(
-                "[BETA4_COMPOUND_VISIBLE_RENDER_TRACE_RERENDER] pos={} marker={} serverMarker=n/a clientMarker={} modelViewType=World slabSupportDy={} clientDy={} candidateRerenderScheduled=true neighborRerenderScheduled=true sourceRerenderScheduled=true",
-                pos.toShortString(),
-                marker,
-                clientMarker,
-                slabSupportDy,
-                clientDy);
-        if (!clientMarker || Math.abs(slabSupportDy + 1.0d) > 1.0e-6d) {
-            return;
-        }
-        Slabbed.LOGGER.info(
-                "[BETA4_COMPOUND_VISIBLE_RENDER_TRACE_SUMMARY] classification=RERENDER_NOT_SCHEDULED pos={} marker={} markerSet=clientAttachment clientMarker={} modelDy={} candidateRerenderScheduled=true neighborRerenderScheduled=true releaseBlockers=MaintainerLiveRetest",
-                pos.toShortString(),
-                marker,
-                clientMarker,
-                slabSupportDy);
-    }
-
-    private static boolean compoundVisibleClientMarker(
-            Minecraft mc,
-            BlockPos pos,
-            BlockState state,
-            AttachmentType<LongOpenHashSet> attachmentType
-    ) {
-        if (mc.level == null) {
-            return false;
-        }
-        if (attachmentType == SlabAnchorAttachment.COMPOUND_VISIBLE_SIDE_LOWER_SLAB_TYPE) {
-            return SlabAnchorAttachment.isCompoundVisibleSideLowerSlab(mc.level, pos, state);
-        }
-        if (attachmentType == SlabAnchorAttachment.COMPOUND_VISIBLE_SIDE_UPPER_SLAB_TYPE) {
-            return SlabAnchorAttachment.isCompoundVisibleSideUpperSlab(mc.level, pos, state);
-        }
-        if (attachmentType == SlabAnchorAttachment.COMPOUND_VISIBLE_SIDE_DOUBLE_SLAB_TYPE) {
-            return SlabAnchorAttachment.isCompoundVisibleSideDoubleSlab(mc.level, pos, state);
-        }
-        if (attachmentType == SlabAnchorAttachment.COMPOUND_VISIBLE_OWNER_TOP_SLAB_TYPE) {
-            return SlabAnchorAttachment.isCompoundVisibleOwnerTopSlab(mc.level, pos, state);
-        }
-        return false;
-    }
-
     private static String watchedPositionsInsideChunk(LevelChunk chunk) {
         String raw = System.getProperty("slabbed.beta4ModelDyRecorderWatch", "");
         if (raw.isBlank()) {
@@ -617,24 +548,6 @@ public final class SlabAnchorClientSync {
             if (pos != null
                     && (pos.getX() >> 4) == chunk.getPos().x()
                     && (pos.getZ() >> 4) == chunk.getPos().z()) {
-                if (!builder.isEmpty()) {
-                    builder.append('|');
-                }
-                builder.append(pos.toShortString());
-            }
-        }
-        return builder.isEmpty() ? "none" : builder.toString();
-    }
-
-    private static String watchedPositionsMatching(BlockPos rerenderPos) {
-        String raw = System.getProperty("slabbed.beta4ModelDyRecorderWatch", "");
-        if (raw.isBlank()) {
-            return "none";
-        }
-        StringBuilder builder = new StringBuilder();
-        for (String entry : raw.split(";")) {
-            BlockPos pos = parseWatchedPos(entry);
-            if (rerenderPos.equals(pos)) {
                 if (!builder.isEmpty()) {
                     builder.append('|');
                 }

@@ -27,7 +27,14 @@ import net.minecraft.network.codec.StreamCodec;
 final class ChunkPositionSetPacketCodec {
     private static final int COMPACT_FORMAT_MARKER = -1;
     private static final int WORDS_PER_SECTION = 64;
+    private static final long MIN_BLOCK_XZ = -(1L << 25);
+    private static final long MAX_BLOCK_XZ = (1L << 25) - 1L;
+    private static final long MIN_BLOCK_Y = -(1L << 11);
+    private static final long MAX_BLOCK_Y = (1L << 11) - 1L;
     private static final int MAX_SECTION_GROUPS = 4_096;
+
+    // A per-snapshot expansion ceiling independent of transport size and world height.
+    static final int MAX_DECODED_POSITIONS = 16 * 16 * 512;
 
     static final StreamCodec<RegistryFriendlyByteBuf, LongOpenHashSet> INSTANCE =
             StreamCodec.of(ChunkPositionSetPacketCodec::encode, ChunkPositionSetPacketCodec::decode);
@@ -88,17 +95,32 @@ final class ChunkPositionSetPacketCodec {
         }
 
         LongOpenHashSet positions = new LongOpenHashSet();
+        int decodedPositionCount = 0;
         for (int sectionIndex = 0; sectionIndex < sectionCount; sectionIndex++) {
             int chunkX = buf.readVarInt();
             int sectionY = buf.readVarInt();
             int chunkZ = buf.readVarInt();
+            requireRepresentableSection(chunkX, sectionY, chunkZ);
             long nonEmptyWordMask = buf.readLong();
+
+            int encodedWordCount = Long.bitCount(nonEmptyWordMask);
+            if (encodedWordCount > buf.readableBytes() / Long.BYTES) {
+                throw new IllegalArgumentException(
+                        "Compact chunk-position attachment words exceed remaining packet bytes");
+            }
 
             for (int wordIndex = 0; wordIndex < WORDS_PER_SECTION; wordIndex++) {
                 if ((nonEmptyWordMask & (1L << wordIndex)) == 0L) {
                     continue;
                 }
                 long word = buf.readLong();
+                int positionsInWord = Long.bitCount(word);
+                if (positionsInWord > MAX_DECODED_POSITIONS - decodedPositionCount) {
+                    throw new IllegalArgumentException(
+                            "Chunk-position attachment exceeds decoded position limit "
+                                    + MAX_DECODED_POSITIONS);
+                }
+                decodedPositionCount += positionsInWord;
                 while (word != 0L) {
                     int bitInWord = Long.numberOfTrailingZeros(word);
                     int bitIndex = (wordIndex << 6) | bitInWord;
@@ -116,7 +138,24 @@ final class ChunkPositionSetPacketCodec {
         return positions;
     }
 
+    static void requireRepresentableSection(int chunkX, int sectionY, int chunkZ) {
+        if (!sectionFitsPackedAxis(chunkX, MIN_BLOCK_XZ, MAX_BLOCK_XZ)
+                || !sectionFitsPackedAxis(sectionY, MIN_BLOCK_Y, MAX_BLOCK_Y)
+                || !sectionFitsPackedAxis(chunkZ, MIN_BLOCK_XZ, MAX_BLOCK_XZ)) {
+            throw new IllegalArgumentException(
+                    "Chunk-position attachment section coordinates are outside BlockPos range");
+        }
+    }
+
+    private static boolean sectionFitsPackedAxis(
+            int sectionCoordinate, long minimumBlockCoordinate, long maximumBlockCoordinate) {
+        long sectionOrigin = (long) sectionCoordinate * 16L;
+        long sectionEnd = sectionOrigin + 15L;
+        return sectionOrigin >= minimumBlockCoordinate && sectionEnd <= maximumBlockCoordinate;
+    }
+
     private static LongOpenHashSet decodeLegacy(RegistryFriendlyByteBuf buf, int count) {
+        requirePositionCountWithinLimit(count);
         if (count > buf.readableBytes() / Long.BYTES) {
             throw new IllegalArgumentException(
                     "Legacy chunk-position attachment count " + count
@@ -127,6 +166,14 @@ final class ChunkPositionSetPacketCodec {
             positions.add(buf.readLong());
         }
         return positions;
+    }
+
+    private static void requirePositionCountWithinLimit(int count) {
+        if (count > MAX_DECODED_POSITIONS) {
+            throw new IllegalArgumentException(
+                    "Chunk-position attachment exceeds decoded position limit "
+                            + MAX_DECODED_POSITIONS);
+        }
     }
 
     private record SectionKey(int chunkX, int sectionY, int chunkZ)
