@@ -27,7 +27,6 @@ import net.minecraft.network.codec.StreamCodec;
 final class ChunkPositionSetPacketCodec {
     private static final int COMPACT_FORMAT_MARKER = -1;
     private static final int WORDS_PER_SECTION = 64;
-    private static final int MAX_SECTION_GROUPS = 4_096;
 
     static final StreamCodec<RegistryFriendlyByteBuf, LongOpenHashSet> INSTANCE =
             StreamCodec.of(ChunkPositionSetPacketCodec::encode, ChunkPositionSetPacketCodec::decode);
@@ -82,23 +81,27 @@ final class ChunkPositionSetPacketCodec {
         }
 
         int sectionCount = buf.readVarInt();
-        if (sectionCount < 0 || sectionCount > MAX_SECTION_GROUPS) {
-            throw new IllegalArgumentException(
-                    "Invalid chunk-position attachment section count " + sectionCount);
-        }
+        ChunkPositionSnapshotValidator.requireSectionCount(sectionCount, buf.readableBytes());
 
         LongOpenHashSet positions = new LongOpenHashSet();
+        int decodedCount = 0;
         for (int sectionIndex = 0; sectionIndex < sectionCount; sectionIndex++) {
             int chunkX = buf.readVarInt();
             int sectionY = buf.readVarInt();
             int chunkZ = buf.readVarInt();
+            ChunkPositionSnapshotValidator.requireRepresentableSection(chunkX, sectionY, chunkZ);
             long nonEmptyWordMask = buf.readLong();
+            if (Long.bitCount(nonEmptyWordMask) > buf.readableBytes() / Long.BYTES) {
+                throw new IllegalArgumentException("Synchronized chunk words exceed the remaining packet");
+            }
 
             for (int wordIndex = 0; wordIndex < WORDS_PER_SECTION; wordIndex++) {
                 if ((nonEmptyWordMask & (1L << wordIndex)) == 0L) {
                     continue;
                 }
                 long word = buf.readLong();
+                decodedCount += Long.bitCount(word);
+                ChunkPositionSnapshotValidator.requirePositionCount(decodedCount);
                 while (word != 0L) {
                     int bitInWord = Long.numberOfTrailingZeros(word);
                     int bitIndex = (wordIndex << 6) | bitInWord;
@@ -117,6 +120,7 @@ final class ChunkPositionSetPacketCodec {
     }
 
     private static LongOpenHashSet decodeLegacy(RegistryFriendlyByteBuf buf, int count) {
+        ChunkPositionSnapshotValidator.requirePositionCount(count);
         if (count > buf.readableBytes() / Long.BYTES) {
             throw new IllegalArgumentException(
                     "Legacy chunk-position attachment count " + count

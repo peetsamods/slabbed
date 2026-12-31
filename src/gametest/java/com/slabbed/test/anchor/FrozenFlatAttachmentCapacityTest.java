@@ -10,6 +10,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
+import net.neoforged.neoforge.attachment.AttachmentSyncHandler;
+import net.neoforged.neoforge.attachment.AttachmentType;
 
 /**
  * Regression proof for issue #38: dense {@code slabbed:frozen_flat} chunk data must remain
@@ -158,6 +160,39 @@ public final class FrozenFlatAttachmentCapacityTest {
             buffer.writeLong(BlockPos.asLong(0, 0, 0));
         });
         helper.succeed();
+    }
+
+    @GameTest(structure = "slabbed_gametest:empty")
+    public void holderAcceptsOnlyItsOwnMarkerSnapshot(GameTestHelper helper) throws ReflectiveOperationException {
+        BlockPos marker = helper.absolutePos(BlockPos.ZERO);
+        var chunk = helper.getLevel().getChunkAt(marker);
+        var sync = syncHandler(SlabAnchorAttachment.FROZEN_FLAT_TYPE);
+        LongOpenHashSet owned = LongOpenHashSet.of(marker.asLong());
+        LongOpenHashSet neighboring = LongOpenHashSet.of(marker.offset(16, 0, 0).asLong());
+        RegistryFriendlyByteBuf ownedBuffer = newBuffer(helper);
+        RegistryFriendlyByteBuf neighboringBuffer = newBuffer(helper);
+        try {
+            productionPacketCodec().encode(ownedBuffer, owned);
+            LongOpenHashSet accepted = sync.read(chunk, ownedBuffer, null);
+            if (!owned.equals(accepted)) {
+                throw helper.assertionException("The owning chunk must accept its marker snapshot unchanged");
+            }
+            productionPacketCodec().encode(neighboringBuffer, neighboring);
+            if (sync.read(chunk, neighboringBuffer, accepted) != null) {
+                throw helper.assertionException("A different chunk's marker snapshot must be absent after sync");
+            }
+        } finally {
+            ownedBuffer.release();
+            neighboringBuffer.release();
+        }
+        helper.succeed();
+    }
+
+    @SuppressWarnings("unchecked")
+    static <T> AttachmentSyncHandler<T> syncHandler(AttachmentType<T> type) throws ReflectiveOperationException {
+        Field field = AttachmentType.class.getDeclaredField("syncHandler");
+        field.setAccessible(true);
+        return (AttachmentSyncHandler<T>) field.get(type);
     }
 
     @SuppressWarnings("unchecked")

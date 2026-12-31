@@ -4,6 +4,9 @@ import com.slabbed.client.SlabGeometricRemeshScheduler;
 import com.slabbed.client.SlabGeometricRemeshScheduler.SectionBox;
 import com.slabbed.compat.CompatHooks;
 import com.slabbed.gametest.GameTest;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.function.Consumer;
 import net.minecraft.core.Registry;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -430,6 +433,43 @@ public final class GeometricRemeshSchedulerTest {
     }
 
     // ── important-rebuild priority: the 30-second-snap-delay fix ─────────────────────────────────────
+
+    @GameTest(structure = "slabbed_gametest:empty")
+    public void synchronizedSectionRefreshesCoalesceAndRespectDrainBudget(GameTestHelper helper)
+            throws ReflectiveOperationException {
+        Class<?> queueClass = Class.forName("com.slabbed.client.BoundedDirtySectionQueue");
+        Class<?> boundsClass = Class.forName(queueClass.getName() + "$DirtyBounds");
+        var queueConstructor = queueClass.getDeclaredConstructor();
+        var boundsConstructor = boundsClass.getDeclaredConstructor(int.class, int.class, int.class,
+                int.class, int.class, int.class);
+        var enqueueAll = queueClass.getDeclaredMethod("enqueueAll", int.class, int.class, Map.class);
+        var drain = queueClass.getDeclaredMethod("drain", int.class, long.class, int.class, int.class,
+                int.class, Consumer.class);
+        queueConstructor.setAccessible(true);
+        boundsConstructor.setAccessible(true);
+        enqueueAll.setAccessible(true);
+        drain.setAccessible(true);
+        Object queue = queueConstructor.newInstance();
+        Map<Integer, Object> sections = Map.of(
+                0, boundsConstructor.newInstance(0, 0, 0, 15, 15, 15),
+                1, boundsConstructor.newInstance(0, 16, 0, 15, 31, 15));
+        if (!(boolean) enqueueAll.invoke(queue, 0, 0, sections)
+                || !(boolean) enqueueAll.invoke(queue, 0, 0, sections)) {
+            throw helper.assertionException("Updates to owned sections must be admitted");
+        }
+
+        var rendered = new ArrayList<>();
+        Consumer<Object> callback = rendered::add;
+        drain.invoke(queue, 2, 4_096L, 0, 0, 0, callback);
+        if (rendered.size() != 1) {
+            throw helper.assertionException("Only one full section fits in the first drain budget");
+        }
+        drain.invoke(queue, 2, 8_192L, 0, 0, 0, callback);
+        if (rendered.size() != 2) {
+            throw helper.assertionException("The second drain must render only the remaining coalesced section");
+        }
+        helper.succeed();
+    }
 
     @GameTest(structure = "slabbed_gametest:empty")
     public void slabbedRequestsImportantRebuild(GameTestHelper helper) {

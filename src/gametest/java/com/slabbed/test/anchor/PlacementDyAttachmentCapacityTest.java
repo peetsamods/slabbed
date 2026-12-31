@@ -239,6 +239,35 @@ public final class PlacementDyAttachmentCapacityTest {
         helper.succeed();
     }
 
+    @GameTest(structure = "slabbed_gametest:empty")
+    public void holderAcceptsExactPlacementHeightWithinItsWorld(GameTestHelper helper) throws ReflectiveOperationException {
+        BlockPos marker = helper.absolutePos(BlockPos.ZERO);
+        var chunk = helper.getLevel().getChunkAt(marker);
+        var sync = FrozenFlatAttachmentCapacityTest.syncHandler(SlabAnchorAttachment.PLACEMENT_DY_TYPE);
+        var valid = newDyMap();
+        valid.put(marker.asLong(), -0.0d);
+        var outside = newDyMap();
+        outside.put(BlockPos.asLong(marker.getX(), chunk.getMinY() - 1, marker.getZ()), -0.5d);
+        RegistryFriendlyByteBuf validBuffer = newBuffer(helper);
+        RegistryFriendlyByteBuf outsideBuffer = newBuffer(helper);
+        try {
+            productionPacketCodec().encode(validBuffer, valid);
+            var accepted = sync.read(chunk, validBuffer, null);
+            if (accepted == null) {
+                throw helper.assertionException("The owning chunk must accept a finite placement height");
+            }
+            assertExactMap(helper, valid, accepted, "holder sync");
+            productionPacketCodec().encode(outsideBuffer, outside);
+            if (sync.read(chunk, outsideBuffer, accepted) != null) {
+                throw helper.assertionException("A placement height outside the world must be absent after sync");
+            }
+        } finally {
+            validBuffer.release();
+            outsideBuffer.release();
+        }
+        helper.succeed();
+    }
+
     private static void assertExactMap(
             GameTestHelper helper, Long2DoubleOpenHashMap expected, Long2DoubleOpenHashMap actual, String what) {
         if (actual.size() != expected.size()) {

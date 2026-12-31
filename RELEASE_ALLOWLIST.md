@@ -152,6 +152,7 @@ anything. The split above puts the fine granularity only where a leak has actual
 | `com/slabbed/client/BetaNoticeDismissedWorlds` | Per-world "don't show again" store for the beta notice. |
 | `com/slabbed/client/ClientDy` | Client-side dy lookup — the render/collision read path. |
 | `com/slabbed/client/SlabAnchorClientSync` | Receives anchor sync from the server. |
+| `com/slabbed/client/BoundedDirtySectionQueue` | Coalesces attachment-driven rendering within the client tick budget. |
 | `com/slabbed/client/SlabGeometricRemeshScheduler` | Schedules section remeshes when dy changes. |
 | `com/slabbed/client/SlabImportantRemesh` | Important-dirty remesh path. |
 | `com/slabbed/client/SlabbedModelLoadingPlugin` | Installs the offset block-state model. |

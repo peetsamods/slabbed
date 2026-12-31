@@ -148,7 +148,9 @@ public final class SlabAnchorAttachment {
         AttachmentType<LongOpenHashSet>[] self = new AttachmentType[1];
         self[0] = AttachmentType.<LongOpenHashSet>builder((java.util.function.Supplier<LongOpenHashSet>) LongOpenHashSet::new)
                 .serialize(SET_MAP_CODEC, set -> !set.isEmpty())
-                .sync(observing(PACKET_CODEC, () -> self[0]))
+                .sync(observing(PACKET_CODEC, () -> self[0],
+                        (chunk, set) -> ChunkPositionSnapshotValidator.ownsPositions(
+                                chunk.getPos().x(), chunk.getPos().z(), chunk.getMinY(), chunk.getHeight(), set)))
                 .build();
         return self[0];
     }
@@ -172,7 +174,8 @@ public final class SlabAnchorAttachment {
      */
     private static <T> net.neoforged.neoforge.attachment.AttachmentSyncHandler<T> observing(
             StreamCodec<RegistryFriendlyByteBuf, T> codec,
-            java.util.function.Supplier<AttachmentType<T>> type) {
+            java.util.function.Supplier<AttachmentType<T>> type,
+            java.util.function.BiPredicate<LevelChunk, T> ownsSnapshot) {
         return new net.neoforged.neoforge.attachment.AttachmentSyncHandler<>() {
             @Override
             public void write(RegistryFriendlyByteBuf buf, T attachment, boolean initialSync) {
@@ -181,7 +184,13 @@ public final class SlabAnchorAttachment {
 
             @Override
             public T read(net.neoforged.neoforge.attachment.IAttachmentHolder holder, RegistryFriendlyByteBuf buf, T previousValue) {
-                T synced = codec.decode(buf);
+                T decoded = codec.decode(buf);
+                // NeoForge calls read before storing the attachment. Returning null removes a rejected
+                // snapshot, and the observer can still retire any previously validated render state.
+                if (!(holder instanceof LevelChunk chunk)) {
+                    return null;
+                }
+                T synced = ownsSnapshot.test(chunk, decoded) ? decoded : null;
                 ClientSyncObserver observer = clientSyncObserver;
                 if (observer != null) {
                     observer.onSynced(holder, type.get(), previousValue, synced);
@@ -281,7 +290,9 @@ public final class SlabAnchorAttachment {
     public static final AttachmentType<Long2DoubleOpenHashMap> PLACEMENT_DY_TYPE =
             AttachmentType.<Long2DoubleOpenHashMap>builder((java.util.function.Supplier<Long2DoubleOpenHashMap>) SlabAnchorAttachment::newDyMap)
                     .serialize(DY_MAP_CODEC.fieldOf("cells"), map -> !map.isEmpty())
-                    .sync(observing(DY_MAP_PACKET_CODEC, SlabAnchorAttachment::placementDyType))
+                    .sync(observing(DY_MAP_PACKET_CODEC, SlabAnchorAttachment::placementDyType,
+                            (chunk, map) -> ChunkPositionSnapshotValidator.ownsPlacementDy(
+                                    chunk.getPos().x(), chunk.getPos().z(), chunk.getMinY(), chunk.getHeight(), map)))
                     .build();
 
     /**
