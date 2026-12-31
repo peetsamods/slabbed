@@ -44,19 +44,25 @@ public final class IssueReportClient {
             }
         });
         ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+            if (!(screen instanceof OptionsScreen) && !(screen instanceof PauseScreen)) return;
+            // Fabric can initialize a reused screen without clearing its widgets.
+            if (screen.getFocused() instanceof MenuEntryButton) screen.clearFocus();
+            var widgets = Screens.getWidgets(screen);
+            widgets.removeIf(MenuEntryButton.class::isInstance);
+
             boolean optionsMenu = screen instanceof OptionsScreen
                     && !FabricLoader.getInstance().isModLoaded("modmenu");
             if (!optionsMenu && (!(screen instanceof PauseScreen pause) || !pause.showsPauseMenu()
                     || !IssueReportPreferences.showPauseButton())) return;
             Component entry = Component.translatable(optionsMenu ? "slabbed.settings.title" : "slabbed.report.entry");
-            Button button = Button.builder(entry, ignored -> {
+            var button = new MenuEntryButton(entry, ignored -> {
                 if (optionsMenu) client.gui.setScreen(new SlabbedSettingsScreen(screen));
                 else open(client, screen);
-            }).bounds(0, 0, 176, 20).build();
+            });
             button.setTooltip(Tooltip.create(entry));
             var positioner = new MenuEntryPositioner(screen, button, optionsMenu);
             positioner.update();
-            Screens.getWidgets(screen).add(button);
+            widgets.add(button);
             // Recheck after other callbacks/mods have added their controls.
             ScreenEvents.beforeExtract(screen).register((current, graphics) ->
                     positioner.update());
@@ -73,6 +79,12 @@ public final class IssueReportClient {
     private static void queueReview() {
         Minecraft client = Minecraft.getInstance();
         pendingChatRequest = new PendingRequest(client.gui.screen(), client.level);
+    }
+
+    private static final class MenuEntryButton extends Button.Plain {
+        MenuEntryButton(Component message, Button.OnPress onPress) {
+            super(0, 0, 176, 20, message, onPress, DEFAULT_NARRATION);
+        }
     }
 
     private static final class MenuEntryPositioner {

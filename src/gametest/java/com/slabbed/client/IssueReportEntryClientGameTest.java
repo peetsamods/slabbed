@@ -142,8 +142,7 @@ public final class IssueReportEntryClientGameTest implements FabricClientGameTes
                     click(context, options, prefix + "-options");
                     context.waitForScreen(OptionsScreen.class);
                     parent = context.computeOnClient(client -> client.gui.screen());
-                    entry = context.computeOnClient(client -> settings(parent).stream().findFirst()
-                            .orElseThrow(() -> new AssertionError("Fallback report access disappeared")));
+                    entry = context.computeOnClient(client -> settingsEntry(parent));
                 }
                 final Button target = entry;
                 context.runOnClient(client -> {
@@ -184,7 +183,7 @@ public final class IssueReportEntryClientGameTest implements FabricClientGameTes
                 context.waitFor(client -> client.gui.screen() == parent, 200);
                 Button keyboardTarget = context.computeOnClient(client -> modMenu
                         ? (Button) field(parent, "configureButton")
-                        : settings(parent).stream().findFirst().orElseThrow());
+                        : settingsEntry(parent));
 
                 boolean focused = false;
                 for (int step = 0; step < 32; step++) {
@@ -199,6 +198,7 @@ public final class IssueReportEntryClientGameTest implements FabricClientGameTes
                 context.takeScreenshot(prefix + "-reopened-settings");
                 key(context, InputConstants.KEY_ESCAPE, prefix + "-keyboard-back");
                 context.waitFor(client -> client.gui.screen() == parent, 200);
+                if (!modMenu) context.runOnClient(client -> settingsEntry(parent));
                 row.put("mouse_open_back", true);
                 row.put("keyboard_open_back_reopen", true);
                 row.put("passed", true);
@@ -263,6 +263,12 @@ public final class IssueReportEntryClientGameTest implements FabricClientGameTes
 
     private static List<Button> buttons(Screen screen) {
         return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList();
+    }
+
+    private static Button settingsEntry(Screen screen) {
+        List<Button> entries = settings(screen);
+        require(entries.size() == 1, "Options must contain exactly one Slabbed entry, found " + entries.size());
+        return entries.getFirst();
     }
 
     private static List<Button> settings(Screen screen) {
